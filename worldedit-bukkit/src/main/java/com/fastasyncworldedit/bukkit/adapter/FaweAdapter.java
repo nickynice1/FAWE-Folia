@@ -1,5 +1,7 @@
 package com.fastasyncworldedit.bukkit.adapter;
 
+import com.fastasyncworldedit.bukkit.folia.Folia;
+import com.fastasyncworldedit.core.Fawe;
 import com.fastasyncworldedit.core.util.TaskManager;
 import com.sk89q.worldedit.EditSession;
 import com.sk89q.worldedit.bukkit.BukkitAdapter;
@@ -15,6 +17,7 @@ import org.bukkit.block.BlockState;
 
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /**
  * A base class for version-specific implementations of the BukkitImplAdapter
@@ -53,7 +56,11 @@ public abstract class FaweAdapter<TAG, SERVER_LEVEL> extends CachedBukkitAdapter
         }
         BlockVector3 target = blockVector3;
         SERVER_LEVEL serverLevel = getServerLevel(world);
-        List<BlockState> placed = TaskManager.taskManager().sync(() -> {
+        //FAWE-Folia start - Baumgenerierung gehoert auf die Region der Zielkoordinate: sie schaltet
+        // die Capture-Zustaende der Welt um, und die sind auf Folia regionalisiert. Der Fremd-Fork
+        // hat stattdessen einen eigenen Vorher/Nachher-Blockscan gebaut (34.000 Bukkit-Aufrufe pro
+        // Baum, unvollstaendige History) - das ist hier nicht noetig.
+        Supplier<List<BlockState>> generate = () -> {
             preCaptureStates(serverLevel);
             try {
                 if (!world.generateTree(BukkitAdapter.adapt(world, target), bukkitType)) {
@@ -63,7 +70,11 @@ public abstract class FaweAdapter<TAG, SERVER_LEVEL> extends CachedBukkitAdapter
             } finally {
                 postCaptureBlockStates(serverLevel);
             }
-        });
+        };
+        List<BlockState> placed = Fawe.isFoliaServer()
+                ? Folia.callAtBlock(world, target.x(), target.z(), generate)
+                : TaskManager.taskManager().sync(generate);
+        //FAWE-Folia end
 
         if (placed == null || placed.isEmpty()) {
             return false;

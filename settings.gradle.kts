@@ -55,7 +55,19 @@ includeBuild("build-logic")
 
 include("worldedit-libs")
 
-listOf("1_21", "1_21_4", "1_21_5", "1_21_6", "1_21_9", "1_21_11", "26.1", "26.2").forEach {
+// FAWE-Folia: Die Adapterliste laesst sich beim Bauen einschraenken, z. B.
+//   ./gradlew build -PfaweAdapters=1_21_11
+// Ohne die Eigenschaft ist die Liste identisch mit dem Upstream-Stand. Hintergrund: die
+// paperweight-Einrichtung der Adapter 1_21_4/1_21_5/1_21_6 laeuft mit einer codebook/hypo-Version,
+// die keine Java-25-Klassendateien lesen kann ("Unsupported class file major version 69"). Wer nur
+// fuer Folia 1.21.11 baut, braucht sie ohnehin nicht.
+val faweAdapters: List<String> = (providers.gradleProperty("faweAdapters").orNull
+        ?: "1_21,1_21_4,1_21_5,1_21_6,1_21_9,1_21_11,26.1,26.2")
+        .split(",")
+        .map(String::trim)
+        .filter(String::isNotEmpty)
+
+faweAdapters.forEach {
     include("worldedit-bukkit:adapters:adapter-$it")
 }
 

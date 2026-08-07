@@ -4100,12 +4100,12 @@ public class EditSession extends PassthroughExtent implements AutoCloseable {
             }
             if (containsAny) {
                 changes++;
-                TaskManager.taskManager().sync(new RunnableVal<Object>() {
-                    @Override
-                    public void run(Object value) {
-                        regenerateChunk(cx, cz, biome, seed);
-                    }
+                //FAWE-Folia start - Chunk-Regeneration gehoert auf die Region des Chunks
+                TaskManager.taskManager().syncAt(getWorld(), cx << 4, cz << 4, () -> {
+                    regenerateChunk(cx, cz, biome, seed);
+                    return null;
                 });
+                //FAWE-Folia end
             }
         }
         if (changes != 0) {

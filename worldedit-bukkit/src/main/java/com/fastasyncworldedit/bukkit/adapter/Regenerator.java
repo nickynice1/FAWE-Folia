@@ -1,5 +1,7 @@
 package com.fastasyncworldedit.bukkit.adapter;
 
+import com.fastasyncworldedit.core.Fawe;
+import com.fastasyncworldedit.core.internal.exception.FaweException;
 import com.fastasyncworldedit.core.queue.IChunk;
 import com.fastasyncworldedit.core.queue.IChunkCache;
 import com.fastasyncworldedit.core.queue.IChunkGet;
@@ -12,6 +14,7 @@ import com.sk89q.worldedit.extent.Extent;
 import com.sk89q.worldedit.function.pattern.Pattern;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.regions.Region;
+import com.sk89q.worldedit.util.formatting.text.TextComponent;
 import com.sk89q.worldedit.world.RegenOptions;
 import com.sk89q.worldedit.world.biome.BiomeType;
 import com.sk89q.worldedit.world.block.BaseBlock;
@@ -62,6 +65,22 @@ public abstract class Regenerator {
      * @throws Exception when something goes terribly wrong
      */
     public boolean regenerate() throws Exception {
+        //FAWE-Folia start - //regen ist auf Folia nicht portiert; siehe FOLIA.md.
+        // Der Regenerator baut eine vollstaendige Wegwerf-Welt (new ServerLevel(...)), nimmt sie
+        // wieder aus der Weltenliste und tickt ihren ChunkSource selbst. Auf Folia fehlt einer so
+        // erzeugten Welt der regionalisierte Zustand (RegionizedWorldData, Task-Queue-Regionsdaten,
+        // randomSpawnSelection); MinecraftServer#initWorld darf ausserdem nur aus der Global-Region
+        // laufen. Ein halbherziger Versuch endet - wie im Fremd-Fork - in einem Task, den keine
+        // Region je ausfuehrt, und einem get() ohne Zeitgrenze: der FAWE-Worker ist dann dauerhaft
+        // verloren. Eine ehrliche Fehlermeldung ist besser als eine Haengefalle.
+        if (Fawe.isFoliaServer()) {
+            throw new FaweException(TextComponent.of(
+                    "//regen wird von diesem Folia-Fork nicht unterstuetzt. Die Regeneration legt eine "
+                            + "temporaere Welt an, was auf Folia eine eigene Portierung braucht. "
+                            + "Nutze stattdessen ein Backup oder /rg-Werkzeuge deines Servers."
+            ));
+        }
+        //FAWE-Folia end
         if (!prepare()) {
             return false;
         }
