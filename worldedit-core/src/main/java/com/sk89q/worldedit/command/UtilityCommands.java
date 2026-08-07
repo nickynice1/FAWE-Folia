@@ -720,7 +720,13 @@ public class UtilityCommands {
 
         //FAWE start - run this sync
         int finalRadius = radius;
-        int killed = TaskManager.taskManager().sync(() -> killMatchingEntities(finalRadius, actor, flags::createFunction));
+        //FAWE-Folia start - auf Folia darf das NICHT auf einen einzigen Thread gezwungen werden:
+        // der Global-Region-Thread sieht keine Entitaeten. Die Aufzaehlung (FoliaEntities) und das
+        // Entfernen (BukkitEntity#remove) planen sich einzeln auf die richtige Region ein.
+        int killed = Fawe.isFoliaServer()
+                ? killMatchingEntities(finalRadius, actor, flags::createFunction)
+                : TaskManager.taskManager().sync(() -> killMatchingEntities(finalRadius, actor, flags::createFunction));
+        //FAWE-Folia end
         //FAWE end
 
         actor.print(Caption.of(
@@ -752,7 +758,11 @@ public class UtilityCommands {
         }
 
         //FAWE start - run this sync
-        int removed = TaskManager.taskManager().sync(() -> killMatchingEntities(radius, actor, remover::createFunction));
+        //FAWE-Folia start
+        int removed = Fawe.isFoliaServer()
+                ? killMatchingEntities(radius, actor, remover::createFunction)
+                : TaskManager.taskManager().sync(() -> killMatchingEntities(radius, actor, remover::createFunction));
+        //FAWE-Folia end
         //FAWE end
         actor.print(Caption.of("worldedit.remove.removed", TextComponent.of(removed)));
         return removed;

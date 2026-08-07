@@ -19,6 +19,8 @@
 
 package com.sk89q.worldedit.bukkit;
 
+import com.fastasyncworldedit.bukkit.folia.Folia;
+import com.fastasyncworldedit.core.Fawe;
 import com.fastasyncworldedit.core.util.TaskManager;
 import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.extension.platform.AbstractCommandBlockActor;
@@ -62,15 +64,29 @@ public class BukkitBlockCommandSender extends AbstractCommandBlockActor {
         return sender.getName();
     }
 
+    //FAWE-Folia start - Ausgaben eines Befehlsblocks schreiben in dessen Zustand; auf Folia gehoert
+    // das auf die Region des Blocks, nicht auf einen beliebigen Tick-Thread.
+    private void syncAtBlock(Runnable runnable) {
+        if (Fawe.isFoliaServer()) {
+            org.bukkit.block.Block block = sender.getBlock();
+            Folia.runAtBlock(block.getWorld(), block.getX(), block.getZ(), runnable);
+            return;
+        }
+        TaskManager.taskManager().sync(() -> {
+            runnable.run();
+            return null;
+        });
+    }
+    //FAWE-Folia end
+
     @Override
     @Deprecated
     public void printRaw(String msg) {
         //FAWE start - ensure executed on main thread
-        TaskManager.taskManager().sync(() -> {
+        syncAtBlock(() -> {
             for (String part : msg.split("\n")) {
                 sender.sendMessage(part);
             }
-            return null;
         });
         //FAWE end
     }
@@ -79,11 +95,10 @@ public class BukkitBlockCommandSender extends AbstractCommandBlockActor {
     @Deprecated
     public void print(String msg) {
         //FAWE start - ensure executed on main thread
-        TaskManager.taskManager().sync(() -> {
+        syncAtBlock(() -> {
             for (String part : msg.split("\n")) {
                 print(TextComponent.of(part, TextColor.LIGHT_PURPLE));
             }
-            return null;
         });
         //FAWE end
     }
@@ -92,11 +107,10 @@ public class BukkitBlockCommandSender extends AbstractCommandBlockActor {
     @Deprecated
     public void printDebug(String msg) {
         //FAWE start - ensure executed on main thread
-        TaskManager.taskManager().sync(() -> {
+        syncAtBlock(() -> {
             for (String part : msg.split("\n")) {
                 print(TextComponent.of(part, TextColor.GRAY));
             }
-            return null;
         });
         //FAWE end
     }
@@ -105,11 +119,10 @@ public class BukkitBlockCommandSender extends AbstractCommandBlockActor {
     @Deprecated
     public void printError(String msg) {
         //FAWE start - ensure executed on main thread
-        TaskManager.taskManager().sync(() -> {
+        syncAtBlock(() -> {
             for (String part : msg.split("\n")) {
                 print(TextComponent.of(part, TextColor.RED));
             }
-            return null;
         });
         //FAWE end
     }
@@ -117,10 +130,7 @@ public class BukkitBlockCommandSender extends AbstractCommandBlockActor {
     @Override
     public void print(Component component) {
         //FAWE start - ensure executed on main thread
-        TaskManager.taskManager().sync(() -> {
-            TextAdapter.sendMessage(sender, WorldEditText.format(component, getLocale()));
-            return null;
-        });
+        syncAtBlock(() -> TextAdapter.sendMessage(sender, WorldEditText.format(component, getLocale())));
         //FAWE end
     }
 

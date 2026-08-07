@@ -146,6 +146,14 @@ class BukkitEntityProperties implements EntityProperties {
         return entity instanceof Golem;
     }
 
+    //FAWE-Folia start - BEWUSST unveraendert.
+    // Der Fremd-Fork ssquadteam/FAWE-Folia liefert hier auf Folia hart "false" zurueck. Damit gilt
+    // jedes Tier als nicht gezaehmt und jeder Mob als nicht benannt - ein blankes //butcher toetet
+    // dann saemtliche Haustiere und benannten Mobs im Radius, ohne Hinweis und ohne Rueckweg.
+    // Beide Abfragen sind reine Feldlesevorgaenge auf dem CraftEntity (Tameable#isTamed ->
+    // getHandle().isTame(), getCustomName() -> entityData) und tragen auf Folia keine
+    // TickThread-Pruefung. Die Aufzaehlung der Entitaeten laeuft in diesem Fork ohnehin bereits
+    // regionsgenau (FoliaEntities), sodass diese Objekte auf dem richtigen Weg beschafft werden.
     @Override
     public boolean isTamed() {
         return entity instanceof Tameable && ((Tameable) entity).isTamed();
@@ -155,6 +163,7 @@ class BukkitEntityProperties implements EntityProperties {
     public boolean isTagged() {
         return entity instanceof LivingEntity && entity.getCustomName() != null;
     }
+    //FAWE-Folia end
 
     @Override
     public boolean isArmorStand() {

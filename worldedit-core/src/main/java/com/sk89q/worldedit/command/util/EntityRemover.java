@@ -19,6 +19,7 @@
 
 package com.sk89q.worldedit.command.util;
 
+import com.fastasyncworldedit.core.Fawe;
 import com.fastasyncworldedit.core.util.TaskManager;
 import com.sk89q.worldedit.entity.metadata.EntityProperties;
 import com.sk89q.worldedit.function.EntityFunction;
@@ -148,7 +149,15 @@ public class EntityRemover {
             if (registryType != null) {
                 if (type.matches(registryType)) {
                     //FAWE start - Calling this async violates thread safety
-                    TaskManager.taskManager().sync(entity::remove);
+                    //FAWE-Folia start - auf Folia plant Entity#remove sich selbst auf die Region der
+                    // Entitaet ein; ein Umweg ueber die Global-Region waere nur ein zusaetzlicher
+                    // Thread-Wechsel ohne Nutzen.
+                    if (Fawe.isFoliaServer()) {
+                        entity.remove();
+                    } else {
+                        TaskManager.taskManager().sync(entity::remove);
+                    }
+                    //FAWE-Folia end
                     //FAWE end
                     return true;
                 }

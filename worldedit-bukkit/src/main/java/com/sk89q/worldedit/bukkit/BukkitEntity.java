@@ -19,6 +19,8 @@
 
 package com.sk89q.worldedit.bukkit;
 
+import com.fastasyncworldedit.bukkit.folia.Folia;
+import com.fastasyncworldedit.core.Fawe;
 import com.fastasyncworldedit.core.util.TaskManager;
 import com.sk89q.worldedit.bukkit.adapter.BukkitImplAdapter;
 import com.sk89q.worldedit.entity.BaseEntity;
@@ -84,6 +86,11 @@ public class BukkitEntity implements Entity {
     public boolean setLocation(Location location) {
         org.bukkit.entity.Entity entity = entityRef.get();
         if (entity != null) {
+            //FAWE-Folia start - teleport(Location) wirft auf Folia immer
+            if (Fawe.isFoliaServer()) {
+                return Folia.teleport(entity, BukkitAdapter.adapt(location));
+            }
+            //FAWE-Folia end
             return entity.teleport(BukkitAdapter.adapt(location));
         } else {
             return false;
@@ -113,6 +120,23 @@ public class BukkitEntity implements Entity {
     public boolean remove() {
         // synchronize the whole method, not just the remove operation as we always need to synchronize and
         // can make sure the entity reference was not invalidated in the few milliseconds between the next available tick (lol)
+        //FAWE-Folia start - Entfernen gehoert auf die Region, die die Entitaet besitzt, und das
+        // Ergebnis muss abgewartet werden (sonst meldet //butcher Erfolg ohne einen zu haben)
+        if (Fawe.isFoliaServer()) {
+            org.bukkit.entity.Entity entity = entityRef.get();
+            if (entity == null) {
+                return true;
+            }
+            return Folia.callAtEntity(entity, () -> {
+                try {
+                    entity.remove();
+                } catch (UnsupportedOperationException e) {
+                    return false;
+                }
+                return entity.isDead();
+            }, true);
+        }
+        //FAWE-Folia end
         return TaskManager.taskManager().sync(() -> {
             org.bukkit.entity.Entity entity = entityRef.get();
             if (entity != null) {

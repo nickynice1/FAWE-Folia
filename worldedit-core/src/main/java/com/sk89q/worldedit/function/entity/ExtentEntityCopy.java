@@ -19,6 +19,7 @@
 
 package com.sk89q.worldedit.function.entity;
 
+import com.fastasyncworldedit.core.Fawe;
 import com.fastasyncworldedit.core.util.TaskManager;
 import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.WorldEditException;
@@ -193,7 +194,13 @@ public class ExtentEntityCopy implements EntityFunction {
                                 uuid
                         );
                     } else {
-                        TaskManager.taskManager().sync(entity::remove);
+                        //FAWE-Folia start
+                        if (Fawe.isFoliaServer()) {
+                            entity.remove();
+                        } else {
+                            TaskManager.taskManager().sync(entity::remove);
+                        }
+                        //FAWE-Folia end
                         //FAWE end
                     }
                 }
