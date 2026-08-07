@@ -36,6 +36,7 @@ import java.lang.management.MemoryPoolMXBean;
 import java.lang.management.MemoryUsage;
 import java.util.Date;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
@@ -207,9 +208,52 @@ public class Fawe {
         }
     }
 
+    //FAWE-Folia start
+    /**
+     * Ob der Server Folia ist. Wird einmalig beim Plugin-Start gesetzt, danach nur noch gelesen.
+     *
+     * @since 2.15.3-folia
+     */
+    private static volatile boolean foliaServer = false;
+
+    /**
+     * Prüfung, ob der aufrufende Thread Folias Global-Region-Thread ist. Wird von der Bukkit-Schicht
+     * eingehängt, damit {@code worldedit-core} nichts von Paper/Folia wissen muss.
+     */
+    private static volatile java.util.function.BooleanSupplier foliaMainThreadCheck = () -> false;
+
+    /**
+     * Schaltet FAWE in den Folia-Modus.
+     *
+     * @param globalTickThreadCheck liefert {@code true}, wenn der aufrufende Thread der
+     *                              Global-Region-Thread ist
+     * @since 2.15.3-folia
+     */
+    public static void enableFoliaMode(java.util.function.BooleanSupplier globalTickThreadCheck) {
+        foliaMainThreadCheck = Objects.requireNonNull(globalTickThreadCheck);
+        foliaServer = true;
+    }
+
+    /**
+     * @return {@code true}, wenn FAWE auf Folia läuft
+     * @since 2.15.3-folia
+     */
+    public static boolean isFoliaServer() {
+        return foliaServer;
+    }
+
+    /**
+     * Auf Paper: der eine Server-Thread. Auf Folia gibt es den nicht mehr — dort ist das Äquivalent
+     * der Global-Region-Thread, denn genau dort lässt FAWE seinen {@link QueueHandler} ticken und
+     * genau dort werden die {@code syncTasks} abgearbeitet.
+     */
     public static boolean isMainThread() {
+        if (foliaServer) {
+            return foliaMainThreadCheck.getAsBoolean();
+        }
         return instance == null || instance.thread == Thread.currentThread();
     }
+    //FAWE-Folia end
 
     /**
      * Non-api. Handles an input FAWE exception if not already handled, given the input boolean array.
