@@ -357,6 +357,53 @@ public abstract class TaskManager {
         return sync((Supplier<T>) function);
     }
 
+    //FAWE-Folia start
+    /**
+     * Führt eine Aufgabe dort aus, wo die Serverplattform Weltzugriffe erlaubt, und wartet auf das
+     * Ergebnis.
+     *
+     * <p>Auf Paper ist das der Haupt-Thread — identisch zu {@link #sync(Supplier)}. Auf Folia gibt
+     * es keinen Haupt-Thread; dort ist es der Regions-Thread, der den angegebenen Block besitzt.
+     * Besitzt der aufrufende Thread diese Region bereits, wird ohne Umweg direkt ausgeführt (sonst
+     * wäre es ein sicherer Deadlock, siehe {@code Folia}).</p>
+     *
+     * <p>Absichtlich eine <b>eigene</b> Methode statt einer stillen Umdeutung von {@code sync}:
+     * eine Aufgabe „irgendwo auf einem Tick-Thread" auszuführen ist auf Folia keine Garantie mehr,
+     * und Aufrufstellen, die einen Weltbezug haben, sollen ihn auch nennen müssen.</p>
+     *
+     * @param world  Welt, auf die sich die Aufgabe bezieht (darf {@code null} sein → globaler Pfad)
+     * @param blockX Block-X-Koordinate innerhalb der Welt
+     * @param blockZ Block-Z-Koordinate innerhalb der Welt
+     * @since 2.15.3-folia
+     */
+    public <T> T syncAt(
+            @Nullable final com.sk89q.worldedit.world.World world,
+            final int blockX,
+            final int blockZ,
+            @Nonnull final Supplier<T> function
+    ) {
+        return sync(function);
+    }
+
+    /**
+     * Wie {@link #syncAt(com.sk89q.worldedit.world.World, int, int, Supplier)}, ohne Rückgabewert
+     * und ohne zu warten.
+     *
+     * @since 2.15.3-folia
+     */
+    public void taskAt(
+            @Nullable final com.sk89q.worldedit.world.World world,
+            final int blockX,
+            final int blockZ,
+            @Nonnull final Runnable runnable
+    ) {
+        sync(() -> {
+            runnable.run();
+            return null;
+        });
+    }
+    //FAWE-Folia end
+
     /**
      * Quickly run a task on the main thread, and wait for execution to finish.
      * - Useful if you need to access something from the Bukkit API from another thread<br>
