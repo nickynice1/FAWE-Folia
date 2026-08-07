@@ -24,11 +24,16 @@ public class LazyBaseEntity extends BaseEntity {
         Supplier<LinCompoundTag> tmp = saveTag;
         if (tmp != null) {
             saveTag = null;
-            if (Fawe.isMainThread()) {
+            //FAWE-Folia start - der Lieferant kennt auf Folia seine Region selbst
+            // (PaperweightFaweAdapter#getEntity). Ein zusaetzlicher Sprung auf den
+            // Global-Region-Thread wuerde diesen dort blockieren, waehrend er auf eine
+            // Entitaets-Region wartet - genau das hat den Folia-Watchdog ausgeloest.
+            if (Fawe.isMainThread() || Fawe.isFoliaServer()) {
                 setNbt(tmp.get());
             } else {
                 setNbt(TaskManager.taskManager().sync(tmp));
             }
+            //FAWE-Folia end
         }
         return super.getNbt();
     }

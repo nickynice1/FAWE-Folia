@@ -71,6 +71,13 @@ public final class Folia {
      */
     private static final long AWAIT_TIMEOUT_MS = 30_000L;
 
+    /**
+     * Wartezeit, wenn ausnahmsweise doch von einem Tick-Thread aus gewartet wird. Bewusst kurz:
+     * Folias Watchdog schlaegt bei blockierten Regions-Threads Alarm, und ein haengender
+     * Global-Region-Thread legt den halben Server lahm. Lieber laut scheitern.
+     */
+    private static final long AWAIT_TIMEOUT_TICK_THREAD_MS = 1_500L;
+
     private static volatile boolean folia;
     private static volatile Plugin plugin;
     private static volatile MethodHandle globalTickThreadCheck;
@@ -337,15 +344,17 @@ public final class Folia {
     }
 
     private static <T> T await(CompletableFuture<T> future, String what) {
+        long timeout = AWAIT_TIMEOUT_MS;
         if (isTickThread()) {
             LOGGER.warn("FAWE blockiert einen Tick-Thread, um auf {} zu warten. Das bremst eine fremde Region aus.", what);
+            timeout = AWAIT_TIMEOUT_TICK_THREAD_MS;
         }
         try {
-            return future.get(AWAIT_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            return future.get(timeout, TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
             throw new IllegalStateException(
                     "FAWE (Folia): Zeitüberschreitung beim Warten auf " + what
-                            + ". Die zuständige Region hat die Aufgabe innerhalb von " + AWAIT_TIMEOUT_MS
+                            + ". Die zuständige Region hat die Aufgabe innerhalb von " + timeout
                             + " ms nicht ausgeführt.", e);
         } catch (ExecutionException e) {
             Throwable cause = e.getCause();

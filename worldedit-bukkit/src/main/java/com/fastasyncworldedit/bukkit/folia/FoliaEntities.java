@@ -26,9 +26,10 @@ import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
 import org.bukkit.World;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Tameable;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -60,14 +61,24 @@ public final class FoliaEntities {
 
     private static final Logger LOGGER = LogManagerCompat.getLogger();
     private static final long AWAIT_TIMEOUT_MS = 30_000L;
+    private static final boolean DEBUG = Boolean.getBoolean("fawe.folia.debugEntities");
 
     private FoliaEntities() {
     }
 
     /**
+     * Eine Entität samt der Eigenschaften, die nur auf ihrer Region lesbar sind.
+     *
+     * @since 2.15.3-folia
+     */
+    public record Captured(Entity entity, FoliaEntityState state) {
+
+    }
+
+    /**
      * Alle Entitäten in allen geladenen Chunks der Welt.
      */
-    public static List<Entity> inWorld(World world) {
+    public static List<Captured> inWorld(World world) {
         return collect(world, world.getLoadedChunks());
     }
 
@@ -75,7 +86,7 @@ public final class FoliaEntities {
      * Alle Entitäten in den geladenen Chunks, die den Umriss der Region schneiden. Die Feinprüfung
      * (`region.contains(...)`) bleibt beim Aufrufer.
      */
-    public static List<Entity> inRegion(World world, Region region) {
+    public static List<Captured> inRegion(World world, Region region) {
         BlockVector3 min = region.getMinimumPoint();
         BlockVector3 max = region.getMaximumPoint();
         int minChunkX = min.x() >> 4;
@@ -94,25 +105,46 @@ public final class FoliaEntities {
         return collect(world, relevant.toArray(new Chunk[0]));
     }
 
-    private static List<Entity> collect(World world, Chunk[] chunks) {
+    /**
+     * Liest die regionsgebundenen Eigenschaften einer Entität. Muss auf deren Region laufen.
+     */
+    public static FoliaEntityState capture(Entity entity) {
+        boolean tamed = entity instanceof Tameable tameable && tameable.isTamed();
+        boolean tagged = entity instanceof LivingEntity && entity.getCustomName() != null;
+        if (DEBUG) {
+            LOGGER.info("[FAWE-Folia-DEBUG] capture {} tamed={} tagged={} name={} thread={}",
+                    entity.getType(), tamed, tagged, entity.getCustomName(), Thread.currentThread().getName());
+        }
+        return new FoliaEntityState(tamed, tagged);
+    }
+
+    private static List<Captured> captureAll(Entity[] entities) {
+        List<Captured> captured = new ArrayList<>(entities.length);
+        for (Entity entity : entities) {
+            captured.add(new Captured(entity, capture(entity)));
+        }
+        return captured;
+    }
+
+    private static List<Captured> collect(World world, Chunk[] chunks) {
         if (chunks.length == 0) {
             return List.of();
         }
-        List<Entity> result = new ArrayList<>();
-        List<CompletableFuture<Entity[]>> pending = new ArrayList<>(chunks.length);
+        List<Captured> result = new ArrayList<>();
+        List<CompletableFuture<List<Captured>>> pending = new ArrayList<>(chunks.length);
         for (Chunk chunk : chunks) {
             int x = chunk.getX();
             int z = chunk.getZ();
             if (Folia.ownsChunk(world, x, z)) {
                 // Bereits auf der besitzenden Region - direkt lesen, kein Umweg.
-                result.addAll(Arrays.asList(chunk.getEntities()));
+                result.addAll(captureAll(chunk.getEntities()));
                 continue;
             }
-            CompletableFuture<Entity[]> future = new CompletableFuture<>();
+            CompletableFuture<List<Captured>> future = new CompletableFuture<>();
             pending.add(future);
             Bukkit.getRegionScheduler().execute(Folia.plugin(), world, x, z, () -> {
                 try {
-                    future.complete(chunk.getEntities());
+                    future.complete(captureAll(chunk.getEntities()));
                 } catch (Throwable t) {
                     future.completeExceptionally(t);
                 }
@@ -134,10 +166,10 @@ public final class FoliaEntities {
             Thread.currentThread().interrupt();
             return result;
         }
-        for (CompletableFuture<Entity[]> future : pending) {
-            Entity[] entities = future.getNow(null);
+        for (CompletableFuture<List<Captured>> future : pending) {
+            List<Captured> entities = future.getNow(null);
             if (entities != null) {
-                result.addAll(Arrays.asList(entities));
+                result.addAll(entities);
             }
         }
         return result;

@@ -347,12 +347,43 @@ public final class PaperweightFaweAdapter extends FaweAdapter<net.minecraft.nbt.
     public BaseEntity getEntity(org.bukkit.entity.Entity entity) {
         Preconditions.checkNotNull(entity);
 
+        //FAWE-Folia start - CraftEntity#getHandle() ist auf Folia mit TickThread.ensureTickThread
+        // abgesichert; schon das Beschaffen des NMS-Objekts muss auf der Region der Entitaet laufen.
+        //
+        // Auf Folia wird das NBT ausserdem SOFORT gelesen statt lazy: ein LazyBaseEntity wird
+        // typischerweise erst beim Einfuegen ausgewertet, und bis dahin kann der Quell-Chunk
+        // entladen sein. Dann besitzt keine Region die Entitaet mehr, der eingeplante Task laeuft
+        // nie, und der wartende Thread haengt bis zur Zeitgrenze. Zum Zeitpunkt von //copy ist die
+        // Entitaet dagegen garantiert geladen.
+        if (Fawe.isFoliaServer()) {
+            return Folia.callAtEntity(entity, () -> readEntity(entity), null);
+        }
+        //FAWE-Folia end
+        return readEntityLazily(entity);
+    }
+
+    //FAWE-Folia start
+    private BaseEntity readEntity(org.bukkit.entity.Entity entity) {
+        Entity mcEntity = ((CraftEntity) entity).getHandle();
+        String id = getEntityId(mcEntity);
+        EntityType type = com.sk89q.worldedit.world.entity.EntityTypes.get(id);
+        final LinValueOutput output = createOutput();
+        if (!mcEntity.save(output)) {
+            return null;
+        }
+        //add Id for AbstractChangeSet to work
+        LinCompoundTag tag = output.toBuilder().putString("Id", id).build();
+        return new BaseEntity(type, com.sk89q.worldedit.util.concurrency.LazyReference.computed(tag));
+    }
+    //FAWE-Folia end
+
+    private BaseEntity readEntityLazily(org.bukkit.entity.Entity entity) {
         CraftEntity craftEntity = ((CraftEntity) entity);
         Entity mcEntity = craftEntity.getHandle();
 
         String id = getEntityId(mcEntity);
         EntityType type = com.sk89q.worldedit.world.entity.EntityTypes.get(id);
-        Supplier<LinCompoundTag> read = () -> {
+        Supplier<LinCompoundTag> saveTag = () -> {
             final LinValueOutput output = createOutput();
             if (!mcEntity.save(output)) {
                 return null;
@@ -360,11 +391,6 @@ public final class PaperweightFaweAdapter extends FaweAdapter<net.minecraft.nbt.
             //add Id for AbstractChangeSet to work
             return output.toBuilder().putString("Id", id).build();
         };
-        //FAWE-Folia start - Entitaets-NBT wird auf der Region gelesen, die die Entitaet besitzt
-        Supplier<LinCompoundTag> saveTag = Fawe.isFoliaServer()
-                ? () -> Folia.callAtEntity(entity, read, null)
-                : read;
-        //FAWE-Folia end
         return new LazyBaseEntity(type, saveTag);
     }
 

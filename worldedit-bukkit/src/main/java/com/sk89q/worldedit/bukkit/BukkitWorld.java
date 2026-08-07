@@ -151,12 +151,19 @@ public class BukkitWorld extends AbstractWorld {
     public List<com.sk89q.worldedit.entity.Entity> getEntities(Region region) {
         World world = getWorld();
 
-        //FAWE-Folia start - Entitaeten regionsgenau einsammeln, world#getEntities() ist off-region leer
-        List<Entity> ents = Fawe.isFoliaServer()
-                ? FoliaEntities.inRegion(world, region)
-                : TaskManager.taskManager().sync(world::getEntities);
-        //FAWE-Folia end
         List<com.sk89q.worldedit.entity.Entity> entities = new ArrayList<>();
+        //FAWE-Folia start - Entitaeten regionsgenau einsammeln, world#getEntities() ist off-region
+        // leer; die nur auf der Region lesbaren Eigenschaften kommen gleich mit.
+        if (Fawe.isFoliaServer()) {
+            for (FoliaEntities.Captured captured : FoliaEntities.inRegion(world, region)) {
+                if (region.contains(BukkitAdapter.asBlockVector(captured.entity().getLocation()))) {
+                    entities.add(new BukkitEntity(captured.entity(), captured.state()));
+                }
+            }
+            return entities;
+        }
+        //FAWE-Folia end
+        List<Entity> ents = TaskManager.taskManager().sync(world::getEntities);
         for (Entity ent : ents) {
             if (region.contains(BukkitAdapter.asBlockVector(ent.getLocation()))) {
                 entities.add(BukkitAdapter.adapt(ent));
@@ -170,10 +177,14 @@ public class BukkitWorld extends AbstractWorld {
         List<com.sk89q.worldedit.entity.Entity> list = new ArrayList<>();
 
         //FAWE-Folia start
-        List<Entity> ents = Fawe.isFoliaServer()
-                ? FoliaEntities.inWorld(getWorld())
-                : TaskManager.taskManager().sync(getWorld()::getEntities);
+        if (Fawe.isFoliaServer()) {
+            for (FoliaEntities.Captured captured : FoliaEntities.inWorld(getWorld())) {
+                list.add(new BukkitEntity(captured.entity(), captured.state()));
+            }
+            return list;
+        }
         //FAWE-Folia end
+        List<Entity> ents = TaskManager.taskManager().sync(getWorld()::getEntities);
         for (Entity entity : ents) {
             list.add(BukkitAdapter.adapt(entity));
         }

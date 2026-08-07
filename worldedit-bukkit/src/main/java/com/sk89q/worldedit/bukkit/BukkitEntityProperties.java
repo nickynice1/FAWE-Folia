@@ -19,6 +19,9 @@
 
 package com.sk89q.worldedit.bukkit;
 
+import com.fastasyncworldedit.bukkit.folia.Folia;
+import com.fastasyncworldedit.bukkit.folia.FoliaEntityState;
+import com.fastasyncworldedit.core.Fawe;
 import com.sk89q.worldedit.entity.metadata.EntityProperties;
 import org.bukkit.entity.AbstractVillager;
 import org.bukkit.entity.Ambient;
@@ -62,11 +65,22 @@ class BukkitEntityProperties implements EntityProperties {
     }
 
     private final Entity entity;
+    //FAWE-Folia start
+    @javax.annotation.Nullable
+    private final FoliaEntityState foliaState;
+    //FAWE-Folia end
 
     BukkitEntityProperties(Entity entity) {
+        this(entity, null);
+    }
+
+    //FAWE-Folia start
+    BukkitEntityProperties(Entity entity, @javax.annotation.Nullable FoliaEntityState foliaState) {
         checkNotNull(entity);
         this.entity = entity;
+        this.foliaState = foliaState;
     }
+    //FAWE-Folia end
 
     @Override
     public boolean isPlayerDerived() {
@@ -146,22 +160,43 @@ class BukkitEntityProperties implements EntityProperties {
         return entity instanceof Golem;
     }
 
-    //FAWE-Folia start - BEWUSST unveraendert.
+    //FAWE-Folia start
     // Der Fremd-Fork ssquadteam/FAWE-Folia liefert hier auf Folia hart "false" zurueck. Damit gilt
     // jedes Tier als nicht gezaehmt und jeder Mob als nicht benannt - ein blankes //butcher toetet
     // dann saemtliche Haustiere und benannten Mobs im Radius, ohne Hinweis und ohne Rueckweg.
-    // Beide Abfragen sind reine Feldlesevorgaenge auf dem CraftEntity (Tameable#isTamed ->
-    // getHandle().isTame(), getCustomName() -> entityData) und tragen auf Folia keine
-    // TickThread-Pruefung. Die Aufzaehlung der Entitaeten laeuft in diesem Fork ohnehin bereits
-    // regionsgenau (FoliaEntities), sodass diese Objekte auf dem richtigen Weg beschafft werden.
+    //
+    // Richtig geloest: beide Werte gehen ueber CraftEntity#getHandle(), und das ist auf Folia mit
+    // TickThread.ensureTickThread abgesichert (im Betrieb ausgeloest, nicht nur vermutet). Sie
+    // werden deshalb bereits beim regionsgenauen Einsammeln der Entitaeten mitgelesen
+    // (FoliaEntities). Fehlt diese Momentaufnahme, wird einzeln auf der Entitaets-Region
+    // nachgefragt; ist die Entitaet dann verschwunden, lautet die Antwort im Zweifel "geschuetzt" -
+    // lieber ein Tier zu wenig geloescht als eines zu viel.
     @Override
     public boolean isTamed() {
-        return entity instanceof Tameable && ((Tameable) entity).isTamed();
+        if (foliaState != null) {
+            return foliaState.tamed();
+        }
+        if (!(entity instanceof Tameable)) {
+            return false;
+        }
+        if (Fawe.isFoliaServer()) {
+            return Folia.callAtEntity(entity, () -> ((Tameable) entity).isTamed(), true);
+        }
+        return ((Tameable) entity).isTamed();
     }
 
     @Override
     public boolean isTagged() {
-        return entity instanceof LivingEntity && entity.getCustomName() != null;
+        if (foliaState != null) {
+            return foliaState.tagged();
+        }
+        if (!(entity instanceof LivingEntity)) {
+            return false;
+        }
+        if (Fawe.isFoliaServer()) {
+            return Folia.callAtEntity(entity, () -> entity.getCustomName() != null, true);
+        }
+        return entity.getCustomName() != null;
     }
     //FAWE-Folia end
 

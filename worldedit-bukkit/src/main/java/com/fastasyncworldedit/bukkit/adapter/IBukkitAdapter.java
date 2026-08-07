@@ -392,7 +392,7 @@ public interface IBukkitAdapter {
     default List<org.bukkit.entity.Entity> getEntities(org.bukkit.World world) {
         //FAWE-Folia start - world#getEntities() liefert off-region nichts
         if (Fawe.isFoliaServer()) {
-            return FoliaEntities.inWorld(world);
+            return FoliaEntities.inWorld(world).stream().map(FoliaEntities.Captured::entity).toList();
         }
         //FAWE-Folia end
         return TaskManager.taskManager().sync(world::getEntities);
