@@ -1,100 +1,99 @@
-# FastAsyncWorldEdit
-[![Join us on Discord](https://img.shields.io/discord/268444645527126017.svg?label=&logo=discord&logoColor=ffffff&color=7389D8&labelColor=6A7EC2)](https://discord.gg/intellectualsites)
-[![bStats Servers](https://img.shields.io/bstats/servers/1403)](https://bstats.org/plugin/bukkit/FastAsyncWorldEdit/1403)
-[![Crowdin](https://badges.crowdin.net/e/4a5819fae3fd88234a8ea13bfbb072bb/localized.svg)](https://intellectualsites.crowdin.com/fastasyncworldedit)
+# FastAsyncWorldEdit for Folia — 1.21.11
 
-## What is FAWE and why should I use it?
+**A working Folia port of [FastAsyncWorldEdit](https://github.com/IntellectualSites/FastAsyncWorldEdit), kept current with upstream.**
 
-FAWE is designed for efficient world editing.
-* Simple to set up and use
-* Extremely configurable
-* Uses minimal CPU/Memory
-* Safe for many players to use
-* Insanely fast when using the slowest mode
+FAWE has no official Folia build, and upstream WorldEdit's Folia-capable releases are compiled for
+Java 25. This fork closes that gap: it tracks **FAWE 2.15.3**, runs on **Folia 1.21.11 with Java 21**,
+and adds **no extra dependencies**.
 
-FastAsyncWorldEdit is a fork of WorldEdit that has huge speed and memory improvements and considerably more features.  
-If you use other plugins that depend on WorldEdit, simply having FAWE installed will boost their performance.
+> This is an *addition* to IntellectualSites' work, not a rebrand. Licence (GPL-3.0), copyright
+> notices, package names and the command set are unchanged. Every edit is bracketed in the source
+> with `//FAWE-Folia start` … `//FAWE-Folia end`, so the diff against upstream stays reviewable.
 
-## Support
+| | |
+|---|---|
+| Upstream base | FastAsyncWorldEdit **2.15.3** |
+| Target | **Folia 1.21.11**, Java 21 |
+| Adapter | `adapter-1_21_11` (native, no NMS reflection hacks) |
+| Still runs on Paper? | **Yes.** Every Folia branch is behind `Fawe.isFoliaServer()`; without Folia the behaviour is identical to upstream. |
+| Extra dependencies | **None** (no FoliaLib — see below) |
 
-If you have any questions or need help with something, please join our Discord server:
-[![](https://discordapp.com/api/guilds/268444645527126017/widget.png?style=banner2)](https://discord.gg/intellectualsites)
+## Why no FoliaLib
 
-## Downloads
+The entire Folia scheduler API has been part of the **Paper API** since 1.20.1 — the very API FAWE
+already compiles against: `Bukkit.getRegionScheduler()`, `getGlobalRegionScheduler()`,
+`getAsyncScheduler()`, `Entity#getScheduler()`, `Bukkit.isOwnedByCurrentRegion(...)`. That removes a
+third-party library, its shadow relocation, and any doubt about whether it calls `run` or `execute`
+internally.
 
-Releases are available either on Modrinth or on CurseForge.
-- [Modrinth](https://modrinth.com/plugin/fastasyncworldedit/)
-- [CurseForge](https://dev.bukkit.org/projects/fawe)
+**Verified against Folia 1.21.11 bytecode:** neither `RegionScheduler#run` nor `#execute` ever runs
+inline — not even when the calling thread already owns the target region. Both enqueue via
+`RegionizedTaskQueue#queueTickTaskQueue`. A `join()` on such a task from the owning thread is a
+**guaranteed** deadlock. Every blocking call in this fork therefore checks ownership *first* and runs
+directly in that case, with a hard timeout as a backstop.
 
-### Experimental Builds
-- [Jenkins](https://ci.athion.net/job/FastAsyncWorldEdit/)
+## FAWE stays asynchronous
 
-## Features
+That was the design constraint, not an afterthought. The write path stays on the FAWE pools
+(`Fork Join Pool Primary/Secondary`, `QueueHandler Blocking Executor`); brushes and tools remain
+async (`PlatformManager` is deliberately untouched). Only calls that Folia guards with a
+`TickThread` check — chunk tickets, chunk packets, entities, block entities, teleports, inventories,
+world generation — are scheduled onto the **owning region**.
 
-* Over 200 Commands
-* Style and translate messages and commands
-* (No setup required) Clipboard web integration (Clipboard)
-* Unlimited `//undo`, per-world history, instant lookups/rollback, and cross-server clipboards
-* Advanced per-player limits (entity, tiles, memory, changes, iterations, regions, inventory)
-* Visualization, targeting modes/masks, and scroll actions
-* Adds lots of powerful new //brushes and //tools.
-* Adds a lot more mask functionality. (new mask syntax, patterns, expressions, source masks)
-* Adds a lot more pattern functionality. (a lot of new pattern syntax and patterns)
-* Adds edit transforms (apply transforms to a source, e.g., on //paste)
-* Adds support for new formats (e.g. Structure Blocks)
-* Instant copying of arbitrary size with `//lazycopy`
-* Auto repair partially corrupt schematic files
-* Biome mixing, in-game world painting, dynamic view distance, vanilla CUI, off-axis rotation, image importing, cave generation,
-  multi-clipboards, interactive messages, schematic visualization, lag prevention, persistent brushes, and A LOT MORE
+Measured on a live server: 3,542,941 blocks in ~45 s, with the FAWE pools accumulating 494 ms CPU
+during the edit versus ≈0 ms over a 60 s idle period.
 
-### Performance
+## Tested on a live Folia server
 
-There are several placement modes, each supporting higher throughput than the previous. All editing is processed
-asynchronously, with
-certain tasks being broken up on the main thread. The default mode is chunk placement.
-* Blocks (Bukkit-API) - Only used if chunk placement isn't supported. Still faster than any other plugin on Spigot.
-* Chunks (NMS) - Places entire chunk sections
-* World (CFI) - Used to generate new worlds/regions
+* Single block, 18,491 blocks, and 3.5 M blocks — each with a working `//undo`
+* `//copy -e` / `//paste -e`, `//remove all`, schematic save/load, spheres, cylinders, walls,
+  hollow, brushes, `//stack`, `//expand`, `//replace`
+* Pet safety at four widely separated locations: `//butcher -a` kills a plain pig while a **tamed**
+  wolf and a **name-tagged** sheep survive; `//butcher -a -p -t` then kills both
+* WorldGuard integration: FAWE selection → `/rg define` → `info` / `flag` / `list` / `remove`
+* No `TickThread` violations and no watchdog stalls in the server log
 
-### Protection Plugins
+## Known limitations — please read before deploying
 
-The following plugins are supported with Bukkit:
-* [WorldGuard](https://dev.bukkit.org/projects/worldguard)
-* [PlotSquared](https://www.spigotmc.org/resources/77506/)
+| Area | State |
+|---|---|
+| `//regen` | **Not supported.** Fails with a clear message instead of hanging. Regeneration builds a temporary `ServerLevel`, removes it from the world list and ticks its chunk source directly; on Folia such a world has no regionised state, and `MinecraftServer#initWorld` may only run on the global region. |
+| `lighting.async: false` | Ignored on Folia — there is no single main thread to fall back to. |
+| Starlight relight across region borders | Tickets are set and cleared per region, but the relight call itself spans regions from a FAWE thread, exactly as on Paper. Not conclusively proven safe. |
+| Chunk section swapping | Unchanged from upstream: FAWE swaps `LevelChunkSection` objects from a worker thread and bypasses the `ThreadingDetector`. This is not a Folia regression — the number of threads competing per chunk does not increase — but a fully regionised write queue was out of scope. |
+| Adapters 1.21.4 / 1.21.5 / 1.21.6 | Not buildable in our environment (paperweight `codebook` cannot read Java 25 class files). This also affects unmodified upstream 2.15.3, so it is not a fork regression. Use `-PfaweAdapters=…` to narrow the list. |
+| Multiplayer concurrency | Not stress-tested with many simultaneous editors. |
 
-### Logging and Rollback
+## Install
 
-By default you can use `//inspect` and `//history rollback` to search and restore changes. To reduce disk usage, increase the
-compression level and buffer size. To bypass logging, use `//fast`.
+Drop the jar into `plugins/`. It replaces FastAsyncWorldEdit — do not run both, and do not run it
+alongside a separate WorldEdit, since it provides `WorldEdit`.
 
-### Developer API
+## Build
 
-FAWE maintains API compatibility with WorldEdit, so you can use the normal WorldEdit API asynchronously.
-FAWE also has some asynchronous wrappers for the Bukkit API.
-The wiki has examples for various things like reading NBT, modifying world files, pasting schematics, splitting up tasks, lighting, etc.
-If you need help with anything, hop on [Discord](https://discord.gg/intellectualsites).
+```bash
+export JAVA_HOME=/path/to/jdk-25                 # build tool only
+./gradlew build -x test                          # all adapters (upstream default)
+./gradlew build -x test -PfaweAdapters=1_21_11   # just the Folia target
+```
 
-## Documentation
+Output is **Java 21 bytecode** (`sourceCompatibility = "21"`) — JDK 25 is required only to compile.
+The plugin lands in `worldedit-bukkit/build/libs/`.
 
-* [Wiki](https://intellectualsites.github.io/fastasyncworldedit-documentation/)
-* [Javadocs](https://intellectualsites.github.io/fastasyncworldedit-javadocs/)
+## Diagnostics
 
-## Contributing
+`-Dfawe.folia.debugEntities=true` logs what FAWE read per entity on its region (type, tamed, tagged,
+name, thread). Useful when `//butcher` hits unexpected animals — usually another plugin (a mob
+stacker, typically) has stripped the custom name.
 
-Want to add new features to FastAsyncWorldEdit or fix bugs yourself? You can get the game running, with FastAsyncWorldEdit, from the code here:
+## Credits and licence
 
-For additional information about compiling FastAsyncWorldEdit, read the [compiling documentation](https://github.com/IntellectualSites/FastAsyncWorldEdit/blob/main/COMPILING.adoc).
+All credit for FastAsyncWorldEdit goes to [IntellectualSites](https://github.com/IntellectualSites)
+and the WorldEdit authors. This fork only adds Folia compatibility and is distributed under the same
+**GPL-3.0** licence. Upstream's own README is preserved as
+[`README-upstream.md`](README-upstream.md); the detailed porting notes (in German) are in
+[`FOLIA.md`](FOLIA.md).
 
-## Special thanks
-
-
-[![JetBrains logo.](https://resources.jetbrains.com/storage/products/company/brand/logos/jetbrains.svg)](https://jb.gg/OpenSource)
-<br>
-The creators of IntelliJ IDEA support us with their Open Source Licenses.
-
-<a href="https://yourkit.com/"><img src="https://www.yourkit.com/images/yklogo.png" width="200">
-</a>
-
-Thank you to YourKit for supporting our product by providing us with their innovative and intelligent tools
-for monitoring and profiling Java and .NET applications.
-YourKit is the creator of [YourKit Java Profiler](https://www.yourkit.com/java/profiler/), [YourKit .NET Profiler](https://www.yourkit.com/.net/profiler/), and [YourKit YouMonitor](https://www.yourkit.com/youmonitor/).
+Bug reports about *Folia behaviour* belong here. Anything else belongs
+[upstream](https://github.com/IntellectualSites/FastAsyncWorldEdit) — please do not burden their
+issue tracker with problems caused by this fork.
