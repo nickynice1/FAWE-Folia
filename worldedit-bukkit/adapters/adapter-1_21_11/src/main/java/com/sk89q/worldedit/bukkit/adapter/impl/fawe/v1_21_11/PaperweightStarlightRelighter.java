@@ -1,6 +1,8 @@
 package com.sk89q.worldedit.bukkit.adapter.impl.fawe.v1_21_11;
 
 import com.fastasyncworldedit.bukkit.adapter.StarlightRelighter;
+import com.fastasyncworldedit.bukkit.folia.Folia;
+import com.fastasyncworldedit.core.Fawe;
 import com.fastasyncworldedit.core.configuration.Settings;
 import com.fastasyncworldedit.core.math.IntPair;
 import com.fastasyncworldedit.core.queue.IQueueExtent;
@@ -43,11 +45,20 @@ public class PaperweightStarlightRelighter extends StarlightRelighter<ServerLeve
     @Override
     protected CompletableFuture<?> chunkLoadFuture(final ChunkPos chunkPos) {
         return serverLevel.getWorld().getChunkAtAsync(chunkPos.x, chunkPos.z)
-                .thenAccept(c -> serverLevel.getChunkSource().addTicketAtLevel(
-                        FAWE_TICKET,
-                        chunkPos,
-                        LIGHT_LEVEL
-                ));
+                //FAWE-Folia start - Ticket-Operationen gehoeren auf die Region des Chunks
+                .thenAccept(c -> {
+                    Runnable addTicket = () -> serverLevel.getChunkSource().addTicketAtLevel(
+                            FAWE_TICKET,
+                            chunkPos,
+                            LIGHT_LEVEL
+                    );
+                    if (Fawe.isFoliaServer()) {
+                        Folia.runAtChunk(serverLevel.getWorld(), chunkPos.x, chunkPos.z, addTicket);
+                    } else {
+                        addTicket.run();
+                    }
+                });
+                //FAWE-Folia end
     }
 
     protected void invokeRelight(
@@ -74,7 +85,14 @@ public class PaperweightStarlightRelighter extends StarlightRelighter<ServerLeve
             if (delay) { // we still need to send the block changes of that chunk
                 PaperweightPlatformAdapter.sendChunk(new IntPair(x, z), serverLevel, x, z);
             }
-            serverLevel.getChunkSource().removeTicketAtLevel(FAWE_TICKET, pos, LIGHT_LEVEL);
+            //FAWE-Folia start
+            Runnable removeTicket = () -> serverLevel.getChunkSource().removeTicketAtLevel(FAWE_TICKET, pos, LIGHT_LEVEL);
+            if (Fawe.isFoliaServer()) {
+                Folia.runAtChunk(serverLevel.getWorld(), x, z, removeTicket);
+            } else {
+                removeTicket.run();
+            }
+            //FAWE-Folia end
         }
     }
 
