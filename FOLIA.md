@@ -55,7 +55,8 @@ führt in dem Fall direkt aus; jede Wartezeit hat zusätzlich eine harte Obergre
 | Datei | Zweck |
 |---|---|
 | `worldedit-bukkit/.../folia/Folia.java` | Regions-/Entitäts-/Global-Scheduling mit Besitzprüfung und Zeitgrenze |
-| `worldedit-bukkit/.../folia/FoliaEntities.java` | chunkweise, regionsgenaue Entitäts-Aufzählung |
+| `worldedit-bukkit/.../folia/FoliaEntities.java` | chunkweise, regionsgenaue Entitäts-Aufzählung inkl. Momentaufnahme der regionsgebundenen Eigenschaften |
+| `worldedit-bukkit/.../folia/FoliaEntityState.java` | ebendiese Momentaufnahme (`isTamed`, `isTagged`) |
 | `worldedit-bukkit/.../folia/FoliaTicks.java` | Ersatz für das auf Folia entfernte `MinecraftServer.currentTick` |
 | `adapter-1_21_11/.../FoliaCapturedStates.java` | Zugriff auf Folias regionalisierte Capture-Schalter (`//tree`, `//feature`, `//structure`) |
 
@@ -73,6 +74,8 @@ führt in dem Fall direkt aus; jede Wartezeit hat zusätzlich eine harte Obergre
 * **`BukkitEntity`** — `remove()` wartet das Ergebnis auf der Entitäts-Region ab; `setLocation`
   über `teleportAsync`.
 * **`BukkitPlayer`** — `trySetPosition`, `setLocation`, `giveItem`.
+* **`BukkitEntityProperties`** — `isTamed`/`isTagged` aus der Momentaufnahme, sonst regionsgenau
+  nachgefragt. **Nicht** der `return false`-Stub des Fremd-Forks.
 * **`adapter-1_21_11`** — Tick-Zähler, `addTicket`, `sendChunk`, `ensureLoaded`,
   `PaperweightFaweWorldNativeAccess` (Schreib- und Flush-Pfad), Entitäts-NBT,
   `generateFeature`/`generateStructure`/`generateTree`, Starlight-Tickets.
@@ -87,7 +90,14 @@ führt in dem Fall direkt aus; jede Wartezeit hat zusätzlich eine harte Obergre
 | **Sektionsaustausch im Schreibpfad** | Unverändert wie auf Paper: FAWE tauscht `LevelChunkSection`-Objekte aus einem Worker-Thread aus und hebelt dafür den `ThreadingDetector` aus. Das ist keine Folia-Neuerung — auf Paper geschieht es gegen den einen Server-Thread, auf Folia gegen den einen Region-Thread, der den Chunk besitzt. Die Anzahl konkurrierender Threads pro Chunk steigt dadurch nicht. Eine vollständige Absicherung würde eine regionsgebündelte Queue erfordern und ist bewusst nicht Teil dieses Ports. |
 | **Adapter 1.21.4 / 1.21.5 / 1.21.6** | In dieser Bauumgebung nicht baubar (paperweight-`codebook` kann keine Java-25-Klassendateien lesen). Mit `-PfaweAdapters=…` lässt sich die Adapterliste einschränken; die Vorgabe entspricht dem Upstream. |
 
-## 5. Bauen
+## 5. Diagnose
+
+`-Dfawe.folia.debugEntities=true` protokolliert, was FAWE je Entität auf deren Region gelesen hat
+(Typ, `tamed`, `tagged`, Name, Thread). Nützlich, wenn `//butcher` unerwartete Tiere trifft —
+im Regelfall liegt es dann daran, dass ein anderes Plugin (z. B. ein Mob-Stacker) den
+benutzerdefinierten Namen entfernt hat.
+
+## 6. Bauen
 
 ```bash
 export JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64
