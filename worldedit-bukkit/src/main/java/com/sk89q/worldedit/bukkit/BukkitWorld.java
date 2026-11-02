@@ -439,7 +439,10 @@ public class BukkitWorld extends AbstractWorld {
         if (Fawe.isMainThread()) {
             world.getChunkAt(X, Z);
         } else if (PaperLib.isPaper()) {
-            PaperLib.getChunkAtAsync(world, X, Z, true);
+            //FAWE-Folia start - PaperLib erkennt die Folia-26.x-Umgebung nicht und faellt auf den synchronen
+            // Zugriff zurueck, der ausserhalb der Region verboten ist. Die Paper-API ist async-sicher.
+            world.getChunkAtAsync(X, Z, true);
+            //FAWE-Folia end
         }
         //FAWE end
     }

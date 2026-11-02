@@ -805,6 +805,13 @@ public class PaperweightGetBlocks extends AbstractBukkitGetBlocks<ServerLevel, L
         }
     }
 
+    //FAWE-Folia start - Bukkit-Welt fuer die regionsgenaue Einplanung der Chunk-Nacharbeiten
+    @Override
+    protected org.bukkit.World foliaWorld() {
+        return serverLevel.getWorld();
+    }
+    //FAWE-Folia end
+
     /**
      * Update a given (nullable) data array to the current data stored in the server's chunk, associated with this
      * {@link PaperweightPlatformAdapter} instance. Not synchronised to the {@link PaperweightPlatformAdapter} instance as synchronisation
