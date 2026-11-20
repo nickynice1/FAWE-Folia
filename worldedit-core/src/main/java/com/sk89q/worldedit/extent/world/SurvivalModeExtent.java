@@ -99,14 +99,15 @@ public class SurvivalModeExtent extends AbstractDelegateExtent {
             Collection<BaseItemStack> drops = world.getBlockDrops(location);
             boolean canSet = super.setBlock(location, block);
             if (canSet) {
-                TaskManager.taskManager().sync(new RunnableVal<>() {
-                    @Override
-                    public void run(Object value) {
-                        for (BaseItemStack stack : drops) {
-                            world.dropItem(location.toVector3(), stack);
-                        }
+                //FAWE-Folia start - Item-Drops erzeugen Entitaeten, das ist auf Folia dem
+                // Regions-Thread der Koordinate vorbehalten
+                TaskManager.taskManager().syncAt(world, location.x(), location.z(), () -> {
+                    for (BaseItemStack stack : drops) {
+                        world.dropItem(location.toVector3(), stack);
                     }
+                    return null;
                 });
+                //FAWE-Folia end
 
                 return true;
             } else {

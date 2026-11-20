@@ -22,7 +22,10 @@ package com.sk89q.worldedit.bukkit;
 import com.fastasyncworldedit.bukkit.BukkitPermissionAttachmentManager;
 import com.fastasyncworldedit.bukkit.FaweBukkit;
 import com.fastasyncworldedit.bukkit.util.PaperSupport;
+import com.fastasyncworldedit.bukkit.folia.Folia;
+import com.fastasyncworldedit.bukkit.util.BukkitTaskManager;
 import com.fastasyncworldedit.core.Fawe;
+import com.fastasyncworldedit.core.util.TaskManager;
 import com.fastasyncworldedit.core.util.UpdateNotification;
 import com.fastasyncworldedit.core.util.WEManager;
 import com.google.common.base.Joiner;
@@ -168,6 +171,11 @@ public class WorldEditPlugin extends JavaPlugin {
         //FAWE end
 
         INSTANCE = this;
+
+        //FAWE-Folia start - Plattform erkennen, bevor irgendein FAWE-Teil startet: Fawe#isMainThread
+        // und der komplette Scheduler haengen daran.
+        Folia.init(this);
+        //FAWE-Folia end
 
         //noinspection ResultOfMethodCallIgnored
         getDataFolder().mkdirs();
@@ -452,7 +460,17 @@ public class WorldEditPlugin extends JavaPlugin {
         if (config != null) {
             config.unload();
         }
-        this.getServer().getScheduler().cancelTasks(this);
+        //FAWE-Folia start - auf Folia kennt der Bukkit-Scheduler unsere Tasks nicht
+        if (Fawe.isFoliaServer()) {
+            Bukkit.getGlobalRegionScheduler().cancelTasks(this);
+            Bukkit.getAsyncScheduler().cancelTasks(this);
+            if (TaskManager.taskManager() instanceof BukkitTaskManager bukkitTaskManager) {
+                bukkitTaskManager.shutdown();
+            }
+        } else {
+            this.getServer().getScheduler().cancelTasks(this);
+        }
+        //FAWE-Folia end
     }
 
     /**

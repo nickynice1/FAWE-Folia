@@ -21,10 +21,12 @@ package com.sk89q.worldedit.bukkit;
 
 import com.fastasyncworldedit.bukkit.util.MinecraftVersion;
 import com.fastasyncworldedit.bukkit.util.PaperSupport;
+import com.fastasyncworldedit.core.Fawe;
 import com.fastasyncworldedit.core.configuration.Settings;
 import com.fastasyncworldedit.core.extent.processor.PlacementStateProcessor;
 import com.fastasyncworldedit.core.extent.processor.lighting.RelighterFactory;
 import com.fastasyncworldedit.core.queue.IBatchProcessor;
+import com.fastasyncworldedit.core.util.TaskManager;
 import com.google.common.collect.Sets;
 import com.sk89q.bukkit.util.CommandInfo;
 import com.sk89q.bukkit.util.CommandRegistration;
@@ -135,6 +137,20 @@ public class BukkitServerInterface extends AbstractPlatform implements MultiUser
 
     @Override
     public int schedule(long delay, long period, Runnable task) {
+        //FAWE-Folia start - Bukkit#scheduleSyncRepeatingTask wirft auf Folia. Wir liefern eine
+        // echte, kuendbare ID ueber den TaskManager; ein blosses "return 0" wie im Fremd-Fork wuerde
+        // AbstractWorld#queueBlockBreakEffect vorgaukeln, der Task laufe (-> waxende effectQueue).
+        if (Fawe.isFoliaServer()) {
+            if (delay > 0) {
+                TaskManager.taskManager().later(
+                        () -> TaskManager.taskManager().repeat(task, (int) Math.max(1, period)),
+                        (int) delay
+                );
+                return -1;
+            }
+            return TaskManager.taskManager().repeat(task, (int) Math.max(1, period));
+        }
+        //FAWE-Folia end
         return Bukkit.getScheduler().scheduleSyncRepeatingTask(plugin, task, delay, period);
     }
 

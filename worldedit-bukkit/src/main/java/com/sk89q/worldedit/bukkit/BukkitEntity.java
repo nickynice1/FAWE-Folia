@@ -19,6 +19,9 @@
 
 package com.sk89q.worldedit.bukkit;
 
+import com.fastasyncworldedit.bukkit.folia.Folia;
+import com.fastasyncworldedit.bukkit.folia.FoliaEntityState;
+import com.fastasyncworldedit.core.Fawe;
 import com.fastasyncworldedit.core.util.TaskManager;
 import com.sk89q.worldedit.bukkit.adapter.BukkitImplAdapter;
 import com.sk89q.worldedit.entity.BaseEntity;
@@ -46,6 +49,10 @@ public class BukkitEntity implements Entity {
     //FAWE start
     private final EntityType type;
     //FAWE end
+    //FAWE-Folia start - auf der Region gelesene Eigenschaften, siehe FoliaEntityState
+    @Nullable
+    private final FoliaEntityState foliaState;
+    //FAWE-Folia end
 
     /**
      * Create a new instance.
@@ -53,12 +60,26 @@ public class BukkitEntity implements Entity {
      * @param entity the entity
      */
     public BukkitEntity(org.bukkit.entity.Entity entity) {
+        this(entity, null);
+    }
+
+    //FAWE-Folia start
+    /**
+     * Create a new instance with entity properties that were already read on the owning region.
+     *
+     * @param entity     the entity
+     * @param foliaState properties captured on the entity's region, or {@code null}
+     * @since 2.15.3-folia
+     */
+    public BukkitEntity(org.bukkit.entity.Entity entity, @Nullable FoliaEntityState foliaState) {
         checkNotNull(entity);
         //FAWE start
         this.type = entity.getType();
         //FAWE end
         this.entityRef = new WeakReference<>(entity);
+        this.foliaState = foliaState;
     }
+    //FAWE-Folia end
 
     @Override
     public Extent getExtent() {
@@ -84,6 +105,11 @@ public class BukkitEntity implements Entity {
     public boolean setLocation(Location location) {
         org.bukkit.entity.Entity entity = entityRef.get();
         if (entity != null) {
+            //FAWE-Folia start - teleport(Location) wirft auf Folia immer
+            if (Fawe.isFoliaServer()) {
+                return Folia.teleport(entity, BukkitAdapter.adapt(location));
+            }
+            //FAWE-Folia end
             return entity.teleport(BukkitAdapter.adapt(location));
         } else {
             return false;
@@ -113,6 +139,23 @@ public class BukkitEntity implements Entity {
     public boolean remove() {
         // synchronize the whole method, not just the remove operation as we always need to synchronize and
         // can make sure the entity reference was not invalidated in the few milliseconds between the next available tick (lol)
+        //FAWE-Folia start - Entfernen gehoert auf die Region, die die Entitaet besitzt, und das
+        // Ergebnis muss abgewartet werden (sonst meldet //butcher Erfolg ohne einen zu haben)
+        if (Fawe.isFoliaServer()) {
+            org.bukkit.entity.Entity entity = entityRef.get();
+            if (entity == null) {
+                return true;
+            }
+            return Folia.callAtEntity(entity, () -> {
+                try {
+                    entity.remove();
+                } catch (UnsupportedOperationException e) {
+                    return false;
+                }
+                return entity.isDead();
+            }, true);
+        }
+        //FAWE-Folia end
         return TaskManager.taskManager().sync(() -> {
             org.bukkit.entity.Entity entity = entityRef.get();
             if (entity != null) {
@@ -134,7 +177,9 @@ public class BukkitEntity implements Entity {
     public <T> T getFacet(Class<? extends T> cls) {
         org.bukkit.entity.Entity entity = entityRef.get();
         if (entity != null && EntityProperties.class.isAssignableFrom(cls)) {
-            return (T) new BukkitEntityProperties(entity);
+            //FAWE-Folia start
+            return (T) new BukkitEntityProperties(entity, foliaState);
+            //FAWE-Folia end
         } else {
             return null;
         }

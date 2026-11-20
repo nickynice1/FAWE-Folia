@@ -6,6 +6,7 @@ import com.fastasyncworldedit.bukkit.adapter.CachedBukkitAdapter;
 import com.fastasyncworldedit.bukkit.adapter.DelegateSemaphore;
 import com.fastasyncworldedit.bukkit.adapter.NMSAdapter;
 import com.fastasyncworldedit.bukkit.util.PaperSupport;
+import com.fastasyncworldedit.bukkit.folia.Folia;
 import com.fastasyncworldedit.core.Fawe;
 import com.fastasyncworldedit.core.FaweCache;
 import com.fastasyncworldedit.core.math.BitArrayUnstretched;
@@ -290,6 +291,17 @@ public final class PaperweightPlatformAdapter extends NMSAdapter {
                 );
             }
         }
+        //FAWE-Folia start - der Chunk muss auf seiner eigenen Region geladen werden, nicht auf dem
+        // Global-Region-Thread (der besitzt keinen Chunk).
+        if (Fawe.isFoliaServer()) {
+            return CompletableFuture.supplyAsync(() -> Folia.callAtChunk(
+                    serverLevel.getWorld(),
+                    chunkX,
+                    chunkZ,
+                    () -> serverLevel.getChunk(chunkX, chunkZ)
+            ));
+        }
+        //FAWE-Folia end
         return CompletableFuture.supplyAsync(() -> TaskManager.taskManager().sync(() -> serverLevel.getChunk(chunkX, chunkZ)));
     }
 
@@ -328,6 +340,26 @@ public final class PaperweightPlatformAdapter extends NMSAdapter {
 
     private static void addTicket(ServerLevel serverLevel, int chunkX, int chunkZ) {
         // Ensure chunk is definitely loaded before applying a ticket
+        //FAWE-Folia start - MCUtil.MAIN_EXECUTOR laeuft auf Folia in MinecraftServer#execute, und das
+        // wirft dort UnsupportedOperationException (am Bytecode verifiziert). Das Ticket muss auf der
+        // Region gesetzt werden, die den Chunk besitzt - sonst wird der Chunk mitten in einer
+        // laufenden Bearbeitung entladen und die Aenderungen sind still weg.
+        if (Fawe.isFoliaServer()) {
+            Folia.runAtChunk(serverLevel.getWorld(), chunkX, chunkZ, () -> {
+                try {
+                    serverLevel
+                            .getChunkSource()
+                            .addTicketWithRadius(ChunkHolderManager.UNLOAD_COOLDOWN, new ChunkPos(chunkX, chunkZ), 0);
+                } catch (Throwable t) {
+                    // Bewusst geloggt statt verschluckt: ein fehlendes Ticket ist die Ursache von
+                    // "Bloecke sind teilweise nicht gesetzt" und muss diagnostizierbar bleiben.
+                    LOGGER.error("Could not add chunk ticket at {},{} in {}", chunkX, chunkZ,
+                            serverLevel.getWorld().getName(), t);
+                }
+            });
+            return;
+        }
+        //FAWE-Folia end
         io.papermc.paper.util.MCUtil.MAIN_EXECUTOR.execute(() -> serverLevel
                 .getChunkSource()
                 .addTicketWithRadius(ChunkHolderManager.UNLOAD_COOLDOWN, new ChunkPos(chunkX, chunkZ), 0));
@@ -363,7 +395,10 @@ public final class PaperweightPlatformAdapter extends NMSAdapter {
         if (lockHolder.chunkLock == null) {
             return;
         }
-        MinecraftServer.getServer().execute(() -> {
+        //FAWE-Folia start - MinecraftServer#execute wirft auf Folia. Das Paket wird ausserdem aus
+        // Sektionspaletten und Light-Engine-Daten gebaut; das Lesen ist nicht thread-sicher und
+        // gehoert deshalb auf die besitzende Region (der Fremd-Fork baut es auf dem FAWE-Worker).
+        Runnable sendPacket = () -> {
             try {
                 ChunkPos pos = levelChunk.getPos();
                 ClientboundLevelChunkWithLightPacket packet;
@@ -389,7 +424,13 @@ public final class PaperweightPlatformAdapter extends NMSAdapter {
             } finally {
                 NMSAdapter.endChunkPacketSend(nmsWorld.getWorld().getName(), pair, lockHolder);
             }
-        });
+        };
+        if (Fawe.isFoliaServer()) {
+            Folia.runAtChunk(nmsWorld.getWorld(), chunkX, chunkZ, sendPacket);
+        } else {
+            MinecraftServer.getServer().execute(sendPacket);
+        }
+        //FAWE-Folia end
     }
 
     private static List<ServerPlayer> nearbyPlayers(ServerLevel serverLevel, ChunkPos coordIntPair) {

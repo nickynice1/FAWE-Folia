@@ -899,7 +899,11 @@ public class NMSRelighter implements Relighter {
             chunk.setBitMask(bitMask);
             iter.remove();
         }
-        if (Settings.settings().LIGHTING.ASYNC) {
+        //FAWE-Folia start - "lighting.async: false" bedeutet "auf dem Haupt-Thread". Den gibt es auf
+        // Folia nicht, und der Global-Region-Thread besitzt keinen Chunk - dort zu flushen waere
+        // falscher, nicht sicherer. Auf Folia bleibt es deshalb beim asynchronen Pfad, der ueber die
+        // Queue ohnehin regionsgenau schreibt.
+        if (Settings.settings().LIGHTING.ASYNC || Fawe.isFoliaServer()) {
             queue.flush();
             finished.set(true);
         } else {
@@ -911,6 +915,7 @@ public class NMSRelighter implements Relighter {
                 }
             });
         }
+        //FAWE-Folia end
     }
 
     public void flush() {
@@ -937,11 +942,13 @@ public class NMSRelighter implements Relighter {
                 finished.set(true);
             }
         };
-        if (Settings.settings().LIGHTING.ASYNC) {
+        //FAWE-Folia start - siehe oben
+        if (Settings.settings().LIGHTING.ASYNC || Fawe.isFoliaServer()) {
             runnable.run();
         } else {
             TaskManager.taskManager().sync(runnable);
         }
+        //FAWE-Folia end
     }
 
     public synchronized void fixSkyLighting() {

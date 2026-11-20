@@ -1,5 +1,7 @@
 package com.sk89q.worldedit.bukkit.adapter.impl.fawe.v26_2;
 
+import com.fastasyncworldedit.bukkit.folia.Folia;
+import com.fastasyncworldedit.bukkit.folia.FoliaTicks;
 import com.fastasyncworldedit.core.Fawe;
 import com.fastasyncworldedit.core.math.IntPair;
 import com.fastasyncworldedit.core.util.TaskManager;
@@ -28,8 +30,12 @@ import org.enginehub.linbus.tree.LinCompoundTag;
 
 import javax.annotation.Nullable;
 import java.lang.ref.WeakReference;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -61,7 +67,7 @@ public class PaperweightFaweWorldNativeAccess implements WorldNativeAccess<Level
         this.level = level;
         // Use the actual tick as minecraft-defined so we don't try to force blocks into the world when the server's already lagging.
         //  - With the caveat that we don't want to have too many cached changed (1024) so we'd flush those at 1024 anyway.
-        this.lastTick = new AtomicInteger(MinecraftServer.currentTick);
+        this.lastTick = new AtomicInteger(currentTick());
     }
 
     private Level getLevel() {
@@ -97,12 +103,18 @@ public class PaperweightFaweWorldNativeAccess implements WorldNativeAccess<Level
             LevelChunk levelChunk, BlockPos blockPos,
             net.minecraft.world.level.block.state.BlockState blockState
     ) {
-        int currentTick = MinecraftServer.currentTick;
-        if (Fawe.isMainThread()) {
+        int currentTick = currentTick();
+        //FAWE-Folia start - massgeblich ist nicht "bin ich der Haupt-Thread", sondern "besitze ich
+        // die Region dieses Chunks". Ohne das laufen auf Folia alle Schreibvorgaenge in den
+        // cachedChanges-Pfad und werden dort auf dem falschen Thread ausgefuehrt.
+        if (Fawe.isFoliaServer()
+                ? Folia.ownsChunk(getLevel().getWorld(), levelChunk.locX, levelChunk.locZ)
+                : Fawe.isMainThread()) {
             return levelChunk.setBlockState(blockPos, blockState,
                     this.sideEffectSet.shouldApply(SideEffect.UPDATE) ? 0 : 512
             );
         }
+        //FAWE-Folia end
         // Since FAWE is.. Async we need to do it on the main thread (wooooo.. :( )
         cachedChanges.add(new CachedChange(levelChunk, blockPos, blockState));
         cachedChunksToSend.add(new IntPair(levelChunk.locX, levelChunk.locZ));
@@ -236,6 +248,41 @@ public class PaperweightFaweWorldNativeAccess implements WorldNativeAccess<Level
         getLevel().updatePOIOnBlockStateChange(blockPos, oldState, newState);
     }
 
+    //FAWE-Folia start - auf Folia ist "der Haupt-Thread" kein zulaessiges Ziel: der
+    // Global-Region-Thread besitzt keinen Chunk. Die zwischengespeicherten Aenderungen werden
+    // deshalb nach Chunk gebuendelt und je Chunk auf der besitzenden Region ausgefuehrt.
+    private int currentTick() {
+        if (Fawe.isFoliaServer()) {
+            return FoliaTicks.get();
+        }
+        return MinecraftServer.currentTick;
+    }
+
+    private void applyOnRegions(final Set<CachedChange> changes, final Set<IntPair> toSend) {
+        final int flags = sideEffectSet.shouldApply(SideEffect.UPDATE) ? 0 : 512;
+        final org.bukkit.World world = getLevel().getWorld();
+        Map<IntPair, List<CachedChange>> byChunk = new HashMap<>();
+        for (CachedChange change : changes) {
+            byChunk.computeIfAbsent(
+                    new IntPair(change.levelChunk.locX, change.levelChunk.locZ),
+                    ignored -> new ArrayList<>()
+            ).add(change);
+        }
+        for (Map.Entry<IntPair, List<CachedChange>> entry : byChunk.entrySet()) {
+            final List<CachedChange> chunkChanges = entry.getValue();
+            Folia.runAtChunk(world, entry.getKey().x(), entry.getKey().z(), () -> {
+                for (CachedChange cc : chunkChanges) {
+                    cc.levelChunk.setBlockState(cc.blockPos, cc.blockState, flags);
+                }
+            });
+        }
+        // sendChunk plant sich selbst auf die richtige Region ein
+        for (IntPair chunk : toSend) {
+            PaperweightPlatformAdapter.sendChunk(chunk, getLevel().getWorld().getHandle(), chunk.x(), chunk.z());
+        }
+    }
+    //FAWE-Folia end
+
     private synchronized void flushAsync(final boolean sendChunks) {
         final Set<CachedChange> changes = Set.copyOf(cachedChanges);
         cachedChanges.clear();
@@ -246,6 +293,12 @@ public class PaperweightFaweWorldNativeAccess implements WorldNativeAccess<Level
         } else {
             toSend = Collections.emptySet();
         }
+        //FAWE-Folia start
+        if (Fawe.isFoliaServer()) {
+            TaskManager.taskManager().async(() -> applyOnRegions(changes, toSend));
+            return;
+        }
+        //FAWE-Folia end
         RunnableVal<Object> runnableVal = new RunnableVal<>() {
             @Override
             public void run(Object value) {
@@ -265,6 +318,14 @@ public class PaperweightFaweWorldNativeAccess implements WorldNativeAccess<Level
 
     @Override
     public synchronized void flush() {
+        //FAWE-Folia start
+        if (Fawe.isFoliaServer()) {
+            applyOnRegions(Set.copyOf(cachedChanges), Set.copyOf(cachedChunksToSend));
+            cachedChanges.clear();
+            cachedChunksToSend.clear();
+            return;
+        }
+        //FAWE-Folia end
         RunnableVal<Object> runnableVal = new RunnableVal<>() {
             @Override
             public void run(Object value) {

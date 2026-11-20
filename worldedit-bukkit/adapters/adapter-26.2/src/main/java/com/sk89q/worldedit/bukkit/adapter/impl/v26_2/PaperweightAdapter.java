@@ -392,7 +392,9 @@ public final class PaperweightAdapter implements BukkitImplAdapter<Tag> {
         final BlockPos blockPos = new BlockPos(x, y, z);
 
         // Read the NBT data
-        BlockEntity te = chunk.getBlockEntity(blockPos);
+        //FAWE-Folia start - siehe FoliaBlockEntityAccess
+        BlockEntity te = com.sk89q.worldedit.bukkit.adapter.impl.fawe.v26_2.FoliaBlockEntityAccess.get(chunk, blockPos);
+        //FAWE-Folia end
         if (te != null) {
             net.minecraft.nbt.CompoundTag tag = PaperweightLoggingProblemReporter.with(
                 () -> "serializing block entity at " + blockPos,

@@ -1,6 +1,8 @@
 package com.fastasyncworldedit.bukkit.adapter;
 
+import com.fastasyncworldedit.bukkit.folia.FoliaEntities;
 import com.fastasyncworldedit.bukkit.util.BukkitItemStack;
+import com.fastasyncworldedit.core.Fawe;
 import com.fastasyncworldedit.core.util.TaskManager;
 import com.sk89q.worldedit.EditSession;
 import com.sk89q.worldedit.NotABlockException;
@@ -388,6 +390,11 @@ public interface IBukkitAdapter {
      * @return list of {@link org.bukkit.entity.Entity}
      */
     default List<org.bukkit.entity.Entity> getEntities(org.bukkit.World world) {
+        //FAWE-Folia start - world#getEntities() liefert off-region nichts
+        if (Fawe.isFoliaServer()) {
+            return FoliaEntities.inWorld(world).stream().map(FoliaEntities.Captured::entity).toList();
+        }
+        //FAWE-Folia end
         return TaskManager.taskManager().sync(world::getEntities);
     }
 

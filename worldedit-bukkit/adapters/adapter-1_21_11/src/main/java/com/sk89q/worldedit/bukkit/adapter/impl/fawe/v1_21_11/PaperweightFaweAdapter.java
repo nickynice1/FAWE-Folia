@@ -3,6 +3,8 @@ package com.sk89q.worldedit.bukkit.adapter.impl.fawe.v1_21_11;
 import com.fastasyncworldedit.bukkit.adapter.FaweAdapter;
 import com.fastasyncworldedit.bukkit.adapter.NMSRelighterFactory;
 import com.fastasyncworldedit.bukkit.util.PaperSupport;
+import com.fastasyncworldedit.bukkit.folia.Folia;
+import com.fastasyncworldedit.core.Fawe;
 import com.fastasyncworldedit.core.FaweCache;
 import com.fastasyncworldedit.core.entity.LazyBaseEntity;
 import com.fastasyncworldedit.core.extent.processor.PlacementStateProcessor;
@@ -345,6 +347,37 @@ public final class PaperweightFaweAdapter extends FaweAdapter<net.minecraft.nbt.
     public BaseEntity getEntity(org.bukkit.entity.Entity entity) {
         Preconditions.checkNotNull(entity);
 
+        //FAWE-Folia start - CraftEntity#getHandle() ist auf Folia mit TickThread.ensureTickThread
+        // abgesichert; schon das Beschaffen des NMS-Objekts muss auf der Region der Entitaet laufen.
+        //
+        // Auf Folia wird das NBT ausserdem SOFORT gelesen statt lazy: ein LazyBaseEntity wird
+        // typischerweise erst beim Einfuegen ausgewertet, und bis dahin kann der Quell-Chunk
+        // entladen sein. Dann besitzt keine Region die Entitaet mehr, der eingeplante Task laeuft
+        // nie, und der wartende Thread haengt bis zur Zeitgrenze. Zum Zeitpunkt von //copy ist die
+        // Entitaet dagegen garantiert geladen.
+        if (Fawe.isFoliaServer()) {
+            return Folia.callAtEntity(entity, () -> readEntity(entity), null);
+        }
+        //FAWE-Folia end
+        return readEntityLazily(entity);
+    }
+
+    //FAWE-Folia start
+    private BaseEntity readEntity(org.bukkit.entity.Entity entity) {
+        Entity mcEntity = ((CraftEntity) entity).getHandle();
+        String id = getEntityId(mcEntity);
+        EntityType type = com.sk89q.worldedit.world.entity.EntityTypes.get(id);
+        final LinValueOutput output = createOutput();
+        if (!mcEntity.save(output)) {
+            return null;
+        }
+        //add Id for AbstractChangeSet to work
+        LinCompoundTag tag = output.toBuilder().putString("Id", id).build();
+        return new BaseEntity(type, com.sk89q.worldedit.util.concurrency.LazyReference.computed(tag));
+    }
+    //FAWE-Folia end
+
+    private BaseEntity readEntityLazily(org.bukkit.entity.Entity entity) {
         CraftEntity craftEntity = ((CraftEntity) entity);
         Entity mcEntity = craftEntity.getHandle();
 
@@ -545,21 +578,73 @@ public final class PaperweightFaweAdapter extends FaweAdapter<net.minecraft.nbt.
 
     @Override
     protected void preCaptureStates(final ServerLevel serverLevel) {
+        //FAWE-Folia start - die Capture-Schalter liegen auf Folia in RegionizedWorldData
+        if (Fawe.isFoliaServer() && FoliaCapturedStates.isAvailable()) {
+            FoliaCapturedStates.preCapture(serverLevel);
+            return;
+        }
+        //FAWE-Folia end
         serverLevel.captureTreeGeneration = true;
         serverLevel.captureBlockStates = true;
     }
 
     @Override
     protected List<org.bukkit.block.BlockState> getCapturedBlockStatesCopy(final ServerLevel serverLevel) {
+        //FAWE-Folia start
+        if (Fawe.isFoliaServer() && FoliaCapturedStates.isAvailable()) {
+            return FoliaCapturedStates.capturedCopy(serverLevel);
+        }
+        //FAWE-Folia end
         return new ArrayList<>(serverLevel.capturedBlockStates.values());
     }
 
     @Override
     protected void postCaptureBlockStates(final ServerLevel serverLevel) {
+        //FAWE-Folia start
+        if (Fawe.isFoliaServer() && FoliaCapturedStates.isAvailable()) {
+            FoliaCapturedStates.postCapture(serverLevel);
+            return;
+        }
+        //FAWE-Folia end
         serverLevel.captureBlockStates = false;
         serverLevel.captureTreeGeneration = false;
         serverLevel.capturedBlockStates.clear();
     }
+
+    //FAWE-Folia start
+    /**
+     * Führt eine Welt-Generierungsaufgabe dort aus, wo die Plattform sie erlaubt: auf Paper auf dem
+     * Haupt-Thread, auf Folia auf dem Regions-Thread der Zielkoordinate. Ohne diese Unterscheidung
+     * greifen {@code //feature}, {@code //structure} und {@code //tree} auf Folia in die
+     * Regionsdaten einer fremden Region.
+     */
+    private <T> T syncAtTarget(World world, BlockVector3 pt, java.util.function.Supplier<T> supplier) {
+        if (Fawe.isFoliaServer()) {
+            org.bukkit.World bukkitWorld = org.bukkit.Bukkit.getWorld(world.getName());
+            if (bukkitWorld != null) {
+                return Folia.callAtBlock(bukkitWorld, pt.x(), pt.z(), supplier);
+            }
+        }
+        return TaskManager.taskManager().sync(supplier);
+    }
+
+    /**
+     * Sammelt die mitgeschnittenen Block-States - auf Folia über die Regionsdaten-Brücke.
+     */
+    private List<CraftBlockState> capturedCraftBlockStates(final ServerLevel serverLevel) {
+        List<CraftBlockState> result = new ArrayList<>();
+        if (Fawe.isFoliaServer() && FoliaCapturedStates.isAvailable()) {
+            for (org.bukkit.block.BlockState state : FoliaCapturedStates.capturedCopy(serverLevel)) {
+                if (state instanceof CraftBlockState craftBlockState) {
+                    result.add(craftBlockState);
+                }
+            }
+            return result;
+        }
+        result.addAll(serverLevel.capturedBlockStates.values());
+        return result;
+    }
+    //FAWE-Folia end
     @Override
     public boolean generateFeature(ConfiguredFeatureType feature, World world, EditSession editSession, BlockVector3 pt) {
         ServerLevel serverLevel = getServerLevel(world);
@@ -571,7 +656,7 @@ public final class PaperweightFaweAdapter extends FaweAdapter<net.minecraft.nbt.
                 .getValue(Identifier.tryParse(feature.id()));
 
         FaweBlockStateListPopulator populator = new FaweBlockStateListPopulator(serverLevel);
-        List<CraftBlockState> placed = TaskManager.taskManager().sync(() -> {
+        List<CraftBlockState> placed = syncAtTarget(world, pt, () -> {
             preCaptureStates(serverLevel);
             try {
                 if (!configuredFeature.place(
@@ -583,7 +668,7 @@ public final class PaperweightFaweAdapter extends FaweAdapter<net.minecraft.nbt.
                     return null;
                 }
                 List<CraftBlockState> placedBlocks = new ArrayList<>(populator.getSnapshotBlocks());
-                placedBlocks.addAll(serverLevel.capturedBlockStates.values());
+                placedBlocks.addAll(capturedCraftBlockStates(serverLevel));
                 return placedBlocks;
             } finally {
                 postCaptureBlockStates(serverLevel);
@@ -608,7 +693,7 @@ public final class PaperweightFaweAdapter extends FaweAdapter<net.minecraft.nbt.
         TransformerGeneratorAccess access = new TransformerGeneratorAccess();
         FaweBlockStateListPopulator populator = new FaweBlockStateListPopulator(serverLevel);
         access.setDelegate(populator);
-        List<CraftBlockState> placed = TaskManager.taskManager().sync(() -> {
+        List<CraftBlockState> placed = syncAtTarget(world, pt, () -> {
             preCaptureStates(serverLevel);
             try {
                 StructureStart structureStart = structure.generate(
@@ -651,7 +736,7 @@ public final class PaperweightFaweAdapter extends FaweAdapter<net.minecraft.nbt.
                             ), chunkPosx
                     ));
                     List<CraftBlockState> placedBlocks = new ArrayList<>(populator.getSnapshotBlocks());
-                    placedBlocks.addAll(serverLevel.capturedBlockStates.values());
+                    placedBlocks.addAll(capturedCraftBlockStates(serverLevel));
                     return placedBlocks;
                 }
             } finally {
@@ -678,7 +763,7 @@ public final class PaperweightFaweAdapter extends FaweAdapter<net.minecraft.nbt.
                 .getValue(Identifier.tryParse(treeType.id()));
 
         FaweBlockStateListPopulator populator = new FaweBlockStateListPopulator(serverLevel);
-        List<CraftBlockState> placed = TaskManager.taskManager().sync(() -> {
+        List<CraftBlockState> placed = syncAtTarget(world, pt, () -> {
             preCaptureStates(serverLevel);
             try {
                 if (!placedFeature.place(
@@ -690,7 +775,7 @@ public final class PaperweightFaweAdapter extends FaweAdapter<net.minecraft.nbt.
                     return null;
                 }
                 List<CraftBlockState> placedBlocks = new ArrayList<>(populator.getSnapshotBlocks());
-                placedBlocks.addAll(serverLevel.capturedBlockStates.values());
+                placedBlocks.addAll(capturedCraftBlockStates(serverLevel));
                 return placedBlocks;
             } finally {
                 postCaptureBlockStates(serverLevel);

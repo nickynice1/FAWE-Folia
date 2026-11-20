@@ -19,6 +19,8 @@
 
 package com.sk89q.worldedit.bukkit;
 
+import com.fastasyncworldedit.bukkit.folia.Folia;
+import com.fastasyncworldedit.core.Fawe;
 import com.fastasyncworldedit.core.configuration.Caption;
 import com.fastasyncworldedit.core.configuration.Settings;
 import com.fastasyncworldedit.core.util.TaskManager;
@@ -164,7 +166,8 @@ public class BukkitPlayer extends AbstractPlayerActor {
     public void giveItem(BaseItemStack itemStack) {
         final PlayerInventory inv = player.getInventory();
         ItemStack newItem = BukkitAdapter.adapt(itemStack);
-        TaskManager.taskManager().sync(() -> {
+        //FAWE-Folia start - Inventarzugriff gehoert auf die Region des Spielers
+        Runnable give = () -> {
             if (itemStack.getType().id().equalsIgnoreCase(WorldEdit.getInstance().getConfiguration().wandItem)) {
                 inv.remove(newItem);
             }
@@ -185,8 +188,16 @@ public class BukkitPlayer extends AbstractPlayerActor {
                 }
             }
             player.updateInventory();
-            return null;
-        });
+        };
+        if (Fawe.isFoliaServer()) {
+            Folia.runAtEntity(player, give);
+        } else {
+            TaskManager.taskManager().sync(() -> {
+                give.run();
+                return null;
+            });
+        }
+        //FAWE-Folia end
     }
     //FAWE end
 
@@ -243,14 +254,13 @@ public class BukkitPlayer extends AbstractPlayerActor {
         }
         org.bukkit.World finalWorld = world;
         //FAWE end
-        return TaskManager.taskManager().sync(() -> player.teleport(new Location(
-                finalWorld,
-                pos.x(),
-                pos.y(),
-                pos.z(),
-                yaw,
-                pitch
-        )));
+        //FAWE-Folia start - teleport(Location) wirft auf Folia immer, teleportAsync ist der einzige Weg
+        Location target = new Location(finalWorld, pos.x(), pos.y(), pos.z(), yaw, pitch);
+        if (Fawe.isFoliaServer()) {
+            return Folia.teleport(player, target);
+        }
+        //FAWE-Folia end
+        return TaskManager.taskManager().sync(() -> player.teleport(target));
     }
 
     @Override
@@ -364,6 +374,11 @@ public class BukkitPlayer extends AbstractPlayerActor {
 
     @Override
     public boolean setLocation(com.sk89q.worldedit.util.Location location) {
+        //FAWE-Folia start
+        if (Fawe.isFoliaServer()) {
+            return Folia.teleport(player, BukkitAdapter.adapt(location));
+        }
+        //FAWE-Folia end
         return player.teleport(BukkitAdapter.adapt(location));
     }
 

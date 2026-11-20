@@ -20,6 +20,8 @@
 package com.sk89q.worldedit.bukkit;
 
 import com.fastasyncworldedit.bukkit.util.PaperSupport;
+import com.fastasyncworldedit.bukkit.folia.Folia;
+import com.fastasyncworldedit.bukkit.folia.FoliaEntities;
 import com.fastasyncworldedit.bukkit.util.WorldUnloadedException;
 import com.fastasyncworldedit.core.Fawe;
 import com.fastasyncworldedit.core.FaweCache;
@@ -149,8 +151,19 @@ public class BukkitWorld extends AbstractWorld {
     public List<com.sk89q.worldedit.entity.Entity> getEntities(Region region) {
         World world = getWorld();
 
-        List<Entity> ents = TaskManager.taskManager().sync(world::getEntities);
         List<com.sk89q.worldedit.entity.Entity> entities = new ArrayList<>();
+        //FAWE-Folia start - Entitaeten regionsgenau einsammeln, world#getEntities() ist off-region
+        // leer; die nur auf der Region lesbaren Eigenschaften kommen gleich mit.
+        if (Fawe.isFoliaServer()) {
+            for (FoliaEntities.Captured captured : FoliaEntities.inRegion(world, region)) {
+                if (region.contains(BukkitAdapter.asBlockVector(captured.entity().getLocation()))) {
+                    entities.add(new BukkitEntity(captured.entity(), captured.state()));
+                }
+            }
+            return entities;
+        }
+        //FAWE-Folia end
+        List<Entity> ents = TaskManager.taskManager().sync(world::getEntities);
         for (Entity ent : ents) {
             if (region.contains(BukkitAdapter.asBlockVector(ent.getLocation()))) {
                 entities.add(BukkitAdapter.adapt(ent));
@@ -163,6 +176,14 @@ public class BukkitWorld extends AbstractWorld {
     public List<com.sk89q.worldedit.entity.Entity> getEntities() {
         List<com.sk89q.worldedit.entity.Entity> list = new ArrayList<>();
 
+        //FAWE-Folia start
+        if (Fawe.isFoliaServer()) {
+            for (FoliaEntities.Captured captured : FoliaEntities.inWorld(getWorld())) {
+                list.add(new BukkitEntity(captured.entity(), captured.state()));
+            }
+            return list;
+        }
+        //FAWE-Folia end
         List<Entity> ents = TaskManager.taskManager().sync(getWorld()::getEntities);
         for (Entity entity : ents) {
             list.add(BukkitAdapter.adapt(entity));
@@ -173,6 +194,12 @@ public class BukkitWorld extends AbstractWorld {
     @Override
     public int removeEntities(final Region region) {
         List<com.sk89q.worldedit.entity.Entity> entities = getEntities(region);
+        //FAWE-Folia start - jede Entitaet auf ihrer eigenen Region entfernen (BukkitEntity#remove
+        // erledigt das), nicht gebuendelt auf einem einzigen fremden Thread
+        if (Fawe.isFoliaServer()) {
+            return entities.stream().mapToInt(entity -> entity.remove() ? 1 : 0).sum();
+        }
+        //FAWE-Folia end
         return TaskManager.taskManager().sync(() -> entities.stream()
                 .mapToInt(entity -> entity.remove() ? 1 : 0).sum()
         );
@@ -302,14 +329,26 @@ public class BukkitWorld extends AbstractWorld {
             return false;
         }
 
-        TaskManager.taskManager().sync(() -> {
+        //FAWE-Folia start - Inventarzugriff gehoert auf die Region des Blocks
+        Runnable clear = () -> {
             Inventory inven = chest.getInventory();
             if (chest instanceof Chest) {
                 inven = ((Chest) chest).getBlockInventory();
             }
             inven.clear();
-            return null;
-        });
+        };
+        if (Fawe.isFoliaServer()) {
+            Folia.callAtBlock(getWorld(), pt.x(), pt.z(), () -> {
+                clear.run();
+                return null;
+            });
+        } else {
+            TaskManager.taskManager().sync(() -> {
+                clear.run();
+                return null;
+            });
+        }
+        //FAWE-Folia end
         return true;
     }
 
@@ -463,7 +502,15 @@ public class BukkitWorld extends AbstractWorld {
             return false;
         }
 
-        world.playEffect(BukkitAdapter.adapt(world, position), effect, data);
+        //FAWE-Folia start - Effekte gehoeren auf die Region des Blocks
+        org.bukkit.Location location = BukkitAdapter.adapt(world, position);
+        if (Fawe.isFoliaServer()) {
+            Folia.runAtBlock(world, location.getBlockX(), location.getBlockZ(),
+                    () -> world.playEffect(location, effect, data));
+        } else {
+            world.playEffect(location, effect, data);
+        }
+        //FAWE-Folia end
 
         return true;
     }
@@ -472,7 +519,15 @@ public class BukkitWorld extends AbstractWorld {
     @Override
     public boolean playBlockBreakEffect(Vector3 position, BlockType type) {
         World world = getWorld();
-        world.playEffect(BukkitAdapter.adapt(world, position), Effect.STEP_SOUND, BukkitAdapter.adapt(type));
+        //FAWE-Folia start
+        org.bukkit.Location location = BukkitAdapter.adapt(world, position);
+        if (Fawe.isFoliaServer()) {
+            Folia.runAtBlock(world, location.getBlockX(), location.getBlockZ(),
+                    () -> world.playEffect(location, Effect.STEP_SOUND, BukkitAdapter.adapt(type)));
+        } else {
+            world.playEffect(location, Effect.STEP_SOUND, BukkitAdapter.adapt(type));
+        }
+        //FAWE-Folia end
         return true;
     }
     //FAWE end

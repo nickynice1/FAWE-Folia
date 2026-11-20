@@ -196,9 +196,11 @@ public class PaperweightGetBlocks extends AbstractBukkitGetBlocks<ServerLevel, L
 
     @Override
     public FaweCompoundTag tile(final int x, final int y, final int z) {
-        BlockEntity blockEntity = getChunk().getBlockEntity(new BlockPos((x & 15) + (
+        //FAWE-Folia start - auf Folia off-thread nicht ueber LevelChunk#getBlockEntity (NPE in capturedTileEntities)
+        BlockEntity blockEntity = FoliaBlockEntityAccess.get(getChunk(), new BlockPos((x & 15) + (
                 chunkX << 4), y, (z & 15) + (
                 chunkZ << 4)));
+        //FAWE-Folia end
         if (blockEntity == null) {
             return null;
         }
@@ -803,6 +805,13 @@ public class PaperweightGetBlocks extends AbstractBukkitGetBlocks<ServerLevel, L
             PaperweightPlatformAdapter.sendChunk(new IntPair(chunkX, chunkZ), serverLevel, chunkX, chunkZ);
         }
     }
+
+    //FAWE-Folia start - Bukkit-Welt fuer die regionsgenaue Einplanung der Chunk-Nacharbeiten
+    @Override
+    protected org.bukkit.World foliaWorld() {
+        return serverLevel.getWorld();
+    }
+    //FAWE-Folia end
 
     /**
      * Update a given (nullable) data array to the current data stored in the server's chunk, associated with this

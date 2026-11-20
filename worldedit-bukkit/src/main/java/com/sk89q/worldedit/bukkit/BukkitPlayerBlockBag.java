@@ -19,6 +19,8 @@
 
 package com.sk89q.worldedit.bukkit;
 
+import com.fastasyncworldedit.bukkit.folia.Folia;
+import com.fastasyncworldedit.core.Fawe;
 import com.fastasyncworldedit.core.extent.inventory.SlottableBlockBag;
 import com.fastasyncworldedit.core.util.TaskManager;
 import com.sk89q.worldedit.blocks.BaseItem;
@@ -172,10 +174,17 @@ public class BukkitPlayerBlockBag extends BlockBag implements SlottableBlockBag 
     @Override
     public void flushChanges() {
         if (items != null) {
-            TaskManager.taskManager().sync(() -> {
-                player.getInventory().setContents(items);
-                return null;
-            });
+            //FAWE-Folia start - Inventarzugriff gehoert auf die Region des Spielers
+            final ItemStack[] contents = items;
+            if (Fawe.isFoliaServer()) {
+                Folia.runAtEntity(player, () -> player.getInventory().setContents(contents));
+            } else {
+                TaskManager.taskManager().sync(() -> {
+                    player.getInventory().setContents(contents);
+                    return null;
+                });
+            }
+            //FAWE-Folia end
             items = null;
         }
     }

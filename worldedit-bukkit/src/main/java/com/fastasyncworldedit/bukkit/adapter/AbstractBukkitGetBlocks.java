@@ -1,5 +1,6 @@
 package com.fastasyncworldedit.bukkit.adapter;
 
+import com.fastasyncworldedit.bukkit.folia.Folia;
 import com.fastasyncworldedit.core.Fawe;
 import com.fastasyncworldedit.core.configuration.Settings;
 import com.fastasyncworldedit.core.internal.exception.FaweException;
@@ -17,6 +18,7 @@ import com.sk89q.worldedit.internal.util.LogManagerCompat;
 import com.sk89q.worldedit.util.formatting.text.TextComponent;
 import org.apache.logging.log4j.Logger;
 
+import javax.annotation.Nullable;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
@@ -141,6 +143,22 @@ public abstract class AbstractBukkitGetBlocks<ServerLevel, LevelChunk> extends C
         }
     }
 
+    //FAWE-Folia start
+    /**
+     * Die Bukkit-Welt dieses Chunk-GET, sofern der Adapter sie liefern kann.
+     *
+     * <p>Wird auf Folia gebraucht, um die Nacharbeiten eines Chunk-Schreibvorgangs (Beacons,
+     * Entitaeten, Block-Entitaeten, {@code setLightCorrect}) auf genau der Region auszufuehren, die
+     * diesen Chunk besitzt. Liefert ein Adapter {@code null}, faellt FAWE auf den bisherigen
+     * Paper-Pfad zurueck.</p>
+     *
+     * @since 2.15.3-folia
+     */
+    protected @Nullable org.bukkit.World foliaWorld() {
+        return null;
+    }
+    //FAWE-Folia end
+
     protected <T extends Future<T>> T handleCallFinalizer(
             final List<Runnable> syncTasks,
             final Runnable callback,
@@ -170,6 +188,25 @@ public abstract class AbstractBukkitGetBlocks<ServerLevel, LevelChunk> extends C
                     throw e;
                 }
             };
+            //FAWE-Folia start - die Nacharbeiten muessen auf der Region laufen, die diesen Chunk
+            // besitzt. Auf Folia gibt es keinen Haupt-Thread, auf dem sie pauschal sicher waeren:
+            // der Global-Region-Thread besitzt keinen einzigen Chunk. Das ist die zentrale Stelle,
+            // an der die Bukkit-/NMS-Arbeit eines Schreibvorgangs regionsgenau eingeplant wird -
+            // und zwar ohne zu blockieren, damit der FAWE-Worker sofort weiterarbeiten kann.
+            org.bukkit.World bukkitWorld = foliaWorld();
+            if (Fawe.isFoliaServer() && bukkitWorld != null) {
+                CompletableFuture<Future<?>> result = new CompletableFuture<>();
+                Folia.runAtChunk(bukkitWorld, chunkX, chunkZ, () -> {
+                    try {
+                        result.complete(chain.call());
+                    } catch (Throwable e) {
+                        result.completeExceptionally(e);
+                    }
+                });
+                //noinspection unchecked - required at compile time
+                return (T) (Future) result;
+            }
+            //FAWE-Folia end
             //noinspection unchecked - required at compile time
             return (T) (Future) queueHandler.sync(chain);
         } else {

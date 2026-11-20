@@ -259,17 +259,20 @@ public class WorldWrapper extends AbstractWorld {
 
     @Override
     public void simulateBlockMine(BlockVector3 pt) {
-        TaskManager.taskManager().sync(new RunnableVal<Object>() {
-            @Override
-            public void run(Object value) {
-                parent.simulateBlockMine(pt);
-            }
+        //FAWE-Folia start - Blockabbau samt Drops gehoert auf die Region der Koordinate
+        TaskManager.taskManager().syncAt(parent, pt.x(), pt.z(), () -> {
+            parent.simulateBlockMine(pt);
+            return null;
         });
+        //FAWE-Folia end
     }
 
     @Override
     public Collection<BaseItemStack> getBlockDrops(final BlockVector3 position) {
-        return TaskManager.taskManager().sync(() -> parent.getBlockDrops(position));
+        //FAWE-Folia start
+        return TaskManager.taskManager().syncAt(parent, position.x(), position.z(),
+                () -> parent.getBlockDrops(position));
+        //FAWE-Folia end
     }
 
     @Override
