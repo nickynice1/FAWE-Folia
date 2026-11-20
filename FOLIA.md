@@ -7,9 +7,10 @@ Befehlssatz bleiben unverändert. Alle eigenen Eingriffe sind im Quelltext mit
 
 | | |
 |---|---|
-| **Upstream-Stand** | FastAsyncWorldEdit **2.15.3** (`17044229e`), Fork-Basis `9d34163e1` vom 05.08.2026 |
-| **Zielplattform** | Folia 1.21.11, Java 21 |
-| **Geladener Adapter** | `adapter-1_21_11` (nativ, `v1_21_11`) |
+| **Upstream-Stand** | FastAsyncWorldEdit **2.16.2** (Tag `2.16.2`, `eef5a6ff5`), Branch `folia-2.16`; Vorgänger: 2.15.x-Fork auf Branch `folia` (Basis `9d34163e1`) |
+| **Eigene Kennung** | `2.16.2-folia1` (Datei `FastAsyncWorldEdit-Folia-2.16.2-folia1.jar`) |
+| **Zielplattform** | Folia 26.2 und Folia 26.3 (eine Jar für beide), Java 25 |
+| **Geladener Adapter** | `adapter-26.2` (`v26_2`) bzw. `adapter-26.3` (`v26_3`), FAWE wählt selbst nach Serverversion |
 | **Läuft weiterhin auf Paper?** | Ja — alle Folia-Zweige hängen an `Fawe.isFoliaServer()`; ohne Folia ist das Verhalten identisch mit Upstream. |
 | **Zusatz-Abhängigkeiten** | **keine** |
 
@@ -24,7 +25,7 @@ Auf reinem Paper sind diese Schnittstellen mit Haupt-Thread-Semantik implementie
 eine Fremdbibliothek, deren Shadow-Relocation und die Unsicherheit, ob sie intern `run` oder
 `execute` benutzt.
 
-**Am Bytecode von Folia 1.21.11 verifiziert:** Weder `RegionScheduler#execute` noch
+**Am Bytecode von Folia 1.21.11 verifiziert, für 26.3 erneut geprüft (Folia 26.3-26):** Weder `RegionScheduler#execute` noch
 `RegionScheduler#run` führen sofort aus, wenn der aufrufende Thread die Zielregion bereits besitzt —
 beide reihen über `RegionizedTaskQueue#queueTickTaskQueue` ein. Ein `join()`/`get()` auf ein so
 eingeplantes Ergebnis ist vom Besitzer-Thread aus ein **garantierter** Deadlock. Deshalb prüft
@@ -58,7 +59,8 @@ führt in dem Fall direkt aus; jede Wartezeit hat zusätzlich eine harte Obergre
 | `worldedit-bukkit/.../folia/FoliaEntities.java` | chunkweise, regionsgenaue Entitäts-Aufzählung inkl. Momentaufnahme der regionsgebundenen Eigenschaften |
 | `worldedit-bukkit/.../folia/FoliaEntityState.java` | ebendiese Momentaufnahme (`isTamed`, `isTagged`) |
 | `worldedit-bukkit/.../folia/FoliaTicks.java` | Ersatz für das auf Folia entfernte `MinecraftServer.currentTick` |
-| `adapter-1_21_11/.../FoliaCapturedStates.java` | Zugriff auf Folias regionalisierte Capture-Schalter (`//tree`, `//feature`, `//structure`) |
+| `adapter-26.2|26.3/.../FoliaCapturedStates.java` | Zugriff auf Folias regionalisierte Capture-Schalter (`//tree`, `//feature`, `//structure`) |
+| `adapter-26.2|26.3/.../FoliaBlockEntityAccess.java` | Block-Entity-Lesen von fremden Threads: `LevelChunk#getBlockEntity` liest auf Folia `getCurrentWorldData()`, das außerhalb des besitzenden Region-Threads `null` ist (NPE beim //copy). Liest dann direkt aus der Block-Entity-Map, ohne Erzeugung. Früher als Bytecode-Nachbesserung „fix1“ in der Jar, jetzt Quelltext. |
 
 ### Geändert (Auswahl)
 
@@ -76,7 +78,10 @@ führt in dem Fall direkt aus; jede Wartezeit hat zusätzlich eine harte Obergre
 * **`BukkitPlayer`** — `trySetPosition`, `setLocation`, `giveItem`.
 * **`BukkitEntityProperties`** — `isTamed`/`isTagged` aus der Momentaufnahme, sonst regionsgenau
   nachgefragt. **Nicht** der `return false`-Stub des Fremd-Forks.
-* **`adapter-1_21_11`** — Tick-Zähler, `addTicket`, `sendChunk`, `ensureLoaded`,
+* **`FaweVersion`** — die Kennung `2.16.2-folia1` hat keine numerische Build-Nummer; Upstream würde beim Start
+  `ERROR Failed to parse FaweVersion` loggen. Nicht numerische Teile gelten als Build 0.
+* **`adapter-26.2` / `adapter-26.3`** (gleiche Eingriffe in beiden; `adapter-1_21_11` ist im Quelltext gepatcht,
+  wird aber nicht mehr gebaut) — Tick-Zähler, `addTicket`, `sendChunk`, `ensureLoaded`,
   `PaperweightFaweWorldNativeAccess` (Schreib- und Flush-Pfad), Entitäts-NBT,
   `generateFeature`/`generateStructure`/`generateTree`, Starlight-Tickets.
 
@@ -88,7 +93,7 @@ führt in dem Fall direkt aus; jede Wartezeit hat zusätzlich eine harte Obergre
 | **`lighting.async: false`** | Wird auf Folia ignoriert; es bleibt beim asynchronen Pfad. Ein „Haupt-Thread", auf den man ausweichen könnte, existiert nicht. |
 | **Starlight-Relight über Regionsgrenzen** | Die Tickets werden regionsgenau gesetzt und entfernt, der Relight-Aufruf selbst (`starlight$serverRelightChunks`) läuft wie auf Paper vom FAWE-Thread aus über mehrere Regionen. Nicht abschließend abgesichert. |
 | **Sektionsaustausch im Schreibpfad** | Unverändert wie auf Paper: FAWE tauscht `LevelChunkSection`-Objekte aus einem Worker-Thread aus und hebelt dafür den `ThreadingDetector` aus. Das ist keine Folia-Neuerung — auf Paper geschieht es gegen den einen Server-Thread, auf Folia gegen den einen Region-Thread, der den Chunk besitzt. Die Anzahl konkurrierender Threads pro Chunk steigt dadurch nicht. Eine vollständige Absicherung würde eine regionsgebündelte Queue erfordern und ist bewusst nicht Teil dieses Ports. |
-| **Adapter 1.21.4 / 1.21.5 / 1.21.6** | In dieser Bauumgebung nicht baubar (paperweight-`codebook` kann keine Java-25-Klassendateien lesen). Mit `-PfaweAdapters=…` lässt sich die Adapterliste einschränken; die Vorgabe entspricht dem Upstream. |
+| **Adapter 1.21.x** | Werden für dieses Ziel nicht gebaut (`-PfaweAdapters=26.2,26.3`). |
 
 ## 5. Diagnose
 
@@ -101,9 +106,15 @@ benutzerdefinierten Namen entfernt hat.
 
 ```bash
 export JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64
-./gradlew build -x test                       # alle Adapter (Upstream-Vorgabe)
-./gradlew build -x test -PfaweAdapters=1_21_11 # nur der Folia-Zieladapter
+# Standard (paperweight-userdev, braucht für codebook/Vineflower je ~2 GB Heap):
+./gradlew :worldedit-bukkit:shadowJar -x test -PfaweAdapters=26.2,26.3
+# Sparsam (auf dem Prüfstand-Rechner unter 1500M): Adapter direkt gegen den gepatchten Paper-Server übersetzen.
+# Ab Minecraft 26.1 ist der Server unobfuskiert (Mojang-Namen), das Ergebnis ist bytegleich (javap-Abgleich
+# gegen das offizielle 2.16.2-Release). Server vorher mit -Dpaperclip.patchonly=true entpacken.
+./gradlew :worldedit-bukkit:shadowJar -x test -PfaweAdapters=26.2,26.3 \
+  -PfaweLokalerServer.26.2=/root/fawe-folia-fork/paper-server/26.2 \
+  -PfaweLokalerServer.26.3=/root/fawe-folia-fork/paper-server/26.3
 ```
 
-Die Ausgabe ist Java-21-Bytecode (`sourceCompatibility = "21"`); JDK 25 ist reines Bauwerkzeug.
+Die Ausgabe ist Java-21-Bytecode (Klassendatei-Version 65, auch die 26.x-Adapter); gebaut wird mit JDK 25, die Server laufen auf Java 25.
 Das fertige Plugin liegt unter `worldedit-bukkit/build/libs/`.
