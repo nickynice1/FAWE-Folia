@@ -10,7 +10,7 @@ plugins {
     id("xyz.jpenilla.run-paper") version "3.1.0"
 }
 
-val rootVersion: String = (extra.properties["rootVersion"] as? String) ?: "2.16.2-folia1" // FAWE-Folia: eigene Kennung, damit die Jar nie mit Upstream verwechselt wird
+val rootVersion: String = (extra.properties["rootVersion"] as? String) ?: "2.16.2-folia2" // FAWE-Folia: eigene Kennung, damit die Jar nie mit Upstream verwechselt wird
 val snapshot: String = (extra.properties["snapshot"] as? String) ?: "SNAPSHOT"
 var revision: String = (extra.properties["revision"] as? String) ?: ""
 var buildNumber: String = (extra.properties["buildNumber"] as? String) ?: ""

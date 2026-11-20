@@ -193,7 +193,13 @@ public class FastSchematicReaderV3 implements ClipboardReader {
         }
 
         clipboard.setOrigin(this.offset.multiply(-1));
-        if (clipboard instanceof SimpleClipboard simpleClipboard && !this.offset.equals(BlockVector3.ZERO)) {
+        //FAWE-Folia start - Upstream-Fehler (auch 2.16.2 und main vom 20.11.2026): bei Offset (0,0,0) wurde die
+        // Origin aus `Metadata > WorldEdit > Origin` verworfen, der Clipboard lag dann bei (0,0,0). Genau so
+        // schreibt FAWE selbst eine Kopie, deren Origin die Minimalecke ist (z. B. PlanetSMPRegionMarket
+        // createSchematic); ein spaeteres Einfuegen "an der Origin" landete in der Welt bei 0,0,0.
+        // Unverschoben ist der Clipboard nur richtig, wenn Minimalecke = Offset + Origin = (0,0,0) ist.
+        if (clipboard instanceof SimpleClipboard simpleClipboard && !this.offset.add(this.origin).equals(BlockVector3.ZERO)) {
+        //FAWE-Folia end
             clipboard = new BlockArrayClipboard(simpleClipboard, this.offset.add(this.origin));
         }
         return clipboard;

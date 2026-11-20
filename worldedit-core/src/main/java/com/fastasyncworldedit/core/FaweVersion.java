@@ -41,7 +41,7 @@ public class FaweVersion {
         this.semver = ver;
         this.snapshot = split.length > 1 && split[1].toLowerCase(Locale.ROOT).contains("snapshot");
         int buildIndex = this.snapshot ? 2 : 1;
-        //FAWE-Folia start: eigene Kennung "2.16.2-folia1" hat keine numerische Build-Nummer, nicht als Fehler werten
+        //FAWE-Folia start: eigene Kennung "2.16.2-folia<n>" hat keine numerische Build-Nummer, nicht als Fehler werten
         this.build = split.length == buildIndex + 1 && !split[buildIndex].isEmpty() && split[buildIndex].chars().allMatch(Character::isDigit)
                 ? Integer.parseInt(split[buildIndex]) : 0;
         //FAWE-Folia end

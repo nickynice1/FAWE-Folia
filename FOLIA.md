@@ -8,7 +8,7 @@ Befehlssatz bleiben unverändert. Alle eigenen Eingriffe sind im Quelltext mit
 | | |
 |---|---|
 | **Upstream-Stand** | FastAsyncWorldEdit **2.16.2** (Tag `2.16.2`, `eef5a6ff5`), Branch `folia-2.16`; Vorgänger: 2.15.x-Fork auf Branch `folia` (Basis `9d34163e1`) |
-| **Eigene Kennung** | `2.16.2-folia1` (Datei `FastAsyncWorldEdit-Folia-2.16.2-folia1.jar`) |
+| **Eigene Kennung** | `2.16.2-folia2` (Datei `FastAsyncWorldEdit-Folia-2.16.2-folia2.jar`; folia1 war der erste Stand ohne den Schematic-Fix) |
 | **Zielplattform** | Folia 26.2 und Folia 26.3 (eine Jar für beide), Java 25 |
 | **Geladener Adapter** | `adapter-26.2` (`v26_2`) bzw. `adapter-26.3` (`v26_3`), FAWE wählt selbst nach Serverversion |
 | **Läuft weiterhin auf Paper?** | Ja — alle Folia-Zweige hängen an `Fawe.isFoliaServer()`; ohne Folia ist das Verhalten identisch mit Upstream. |
@@ -78,7 +78,12 @@ führt in dem Fall direkt aus; jede Wartezeit hat zusätzlich eine harte Obergre
 * **`BukkitPlayer`** — `trySetPosition`, `setLocation`, `giveItem`.
 * **`BukkitEntityProperties`** — `isTamed`/`isTagged` aus der Momentaufnahme, sonst regionsgenau
   nachgefragt. **Nicht** der `return false`-Stub des Fremd-Forks.
-* **`FaweVersion`** — die Kennung `2.16.2-folia1` hat keine numerische Build-Nummer; Upstream würde beim Start
+* **`FastSchematicReaderV3`** — Upstream-Fehler behoben: Eine Sponge-v3-Schematic mit `Offset` (0,0,0) und
+  gesetzter `Metadata > WorldEdit > Origin` wurde bei (0,0,0) statt an ihrer Origin eingelesen. FAWE schreibt genau
+  solche Dateien, wenn beim Kopieren die Origin die Minimalecke ist (PlanetSMPRegionMarket `createSchematic`,
+  `/arm updateschematic`, Backups). `/arm restore` hat den Laden dann in der Welt bei 0,0,0 eingefügt. Jetzt wie im
+  WorldEdit-Referenzleser `SpongeSchematicV3Reader`: Minimalecke = Offset + Origin.
+* **`FaweVersion`** — die Kennung `2.16.2-folia2` hat keine numerische Build-Nummer; Upstream würde beim Start
   `ERROR Failed to parse FaweVersion` loggen. Nicht numerische Teile gelten als Build 0.
 * **`adapter-26.2` / `adapter-26.3`** (gleiche Eingriffe in beiden; `adapter-1_21_11` ist im Quelltext gepatcht,
   wird aber nicht mehr gebaut) — Tick-Zähler, `addTicket`, `sendChunk`, `ensureLoaded`,
