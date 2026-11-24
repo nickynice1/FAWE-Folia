@@ -342,10 +342,12 @@ public class PaperweightGetBlocks extends AbstractBukkitGetBlocks<ServerLevel, L
             copies.put(copyKey, copy);
         }
         //TODO: optimise
-        //FAWE-Folia start - upstream #3714 entfernt die Block-Entities auf dem Haupt-Thread. Auf Folia NICHT auf die Region
-        // warten: call() ist synchronized auf diesem GET, und Plugins wie PlanetSMPRegionMarket kopieren synchron auf dem
-        // Region-Thread ueber dasselbe GET (trim() -> synchronized). Warten hier = Verklemmung bis zur 30-s-Grenze, der
-        // Chunk wird dann nicht geschrieben (Pruefstand 24.11., Chunk 153,-647). Darum wie bis 2.16.2: direkt im FAWE-Thread.
+        //FAWE-Folia start - upstream #3714 entfernt die Block-Entities auf dem Haupt-Thread (sonst Wettlauf mit dem Tick,
+        // z. B. NPE beim Bau des Chunk-Pakets). Auf Folia gehoert das auf die Region des Chunks, aber NUR mit kurzer Wartegrenze:
+        // call() ist synchronized auf diesem GET, und Plugins wie PlanetSMPRegionMarket kopieren synchron auf dem Region-Thread
+        // ueber dasselbe GET (trim() -> synchronized). Unbegrenztes Warten = Verklemmung bis zur 30-s-Grenze, der Chunk wird
+        // dann nicht geschrieben (2.16.3-folia1, Pruefstand 24.11., Chunk 153,-647). Kommt die Region nicht binnen 250 ms dran,
+        // wird wie bis 2.16.2 im FAWE-Thread entfernt. Ohne Block-Entities im Chunk kein Sprung.
         java.util.function.Supplier<List<BlockEntity>> removeTiles = () -> {
             // Remove existing tiles. Create a copy so that we can remove blocks
             Map<BlockPos, BlockEntity> chunkTiles = new HashMap<>(nmsChunk.getBlockEntities());
@@ -383,7 +385,9 @@ public class PaperweightGetBlocks extends AbstractBukkitGetBlocks<ServerLevel, L
         };
         final List<BlockEntity> beacons;
         if (com.fastasyncworldedit.bukkit.folia.Folia.isFolia()) {
-            beacons = removeTiles.get();
+            beacons = nmsChunk.getBlockEntities().isEmpty()
+                    ? null
+                    : com.fastasyncworldedit.bukkit.folia.Folia.callAtChunkOrHere(nmsWorld.getWorld(), chunkX, chunkZ, removeTiles, 250L);
         } else {
             beacons = TaskManager.taskManager().sync(removeTiles);
         }

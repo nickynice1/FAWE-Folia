@@ -200,6 +200,53 @@ public final class Folia {
         return await(future, "Chunk " + chunkX + "," + chunkZ + " in " + world.getName());
     }
 
+    /**
+     * Führt {@code supplier} bevorzugt auf der Region des Chunks aus, wartet aber höchstens
+     * {@code timeoutMs}. Kommt die Region in der Zeit nicht dran, läuft die Aufgabe stattdessen im
+     * aufrufenden Thread. Genau einer von beiden führt sie aus (Anspruch per {@link java.util.concurrent.atomic.AtomicBoolean}).
+     *
+     * <p>Für Stellen, an denen der Aufrufer eine Sperre hält, die ein synchroner FAWE-Aufruf auf dem
+     * Region-Thread ebenfalls braucht (Chunk-GET in {@code call()}, RegionMarket kopiert synchron auf
+     * dem Region-Thread). Ein unbegrenztes Warten wäre dort eine Verklemmung bis zur 30-s-Grenze.</p>
+     *
+     * @since 2.16.3-folia3
+     */
+    public static <T> T callAtChunkOrHere(World world, int chunkX, int chunkZ, Supplier<T> supplier, long timeoutMs) {
+        if (ownsChunk(world, chunkX, chunkZ)) {
+            return supplier.get();
+        }
+        java.util.concurrent.atomic.AtomicBoolean claimed = new java.util.concurrent.atomic.AtomicBoolean();
+        CompletableFuture<T> future = new CompletableFuture<>();
+        Bukkit.getRegionScheduler().execute(plugin, world, chunkX, chunkZ, () -> {
+            if (claimed.compareAndSet(false, true)) {
+                complete(future, supplier);
+            }
+        });
+        try {
+            return future.get(timeoutMs, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            if (claimed.compareAndSet(false, true)) {
+                LOGGER.debug("FAWE (Folia): Region fuer Chunk {},{} in {} kam nicht innerhalb von {} ms dran, fuehre hier aus.",
+                        chunkX, chunkZ, world.getName(), timeoutMs);
+                return supplier.get();
+            }
+            // Die Region hat die Aufgabe schon begonnen: deren Ergebnis abwarten (braucht keine Sperre des Aufrufers).
+            return await(future, "Chunk " + chunkX + "," + chunkZ + " in " + world.getName());
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof RuntimeException runtimeException) {
+                throw runtimeException;
+            }
+            if (cause instanceof Error error) {
+                throw error;
+            }
+            throw new IllegalStateException("FAWE (Folia): Fehler auf Chunk " + chunkX + "," + chunkZ, cause);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("FAWE (Folia): Warten auf Chunk " + chunkX + "," + chunkZ + " unterbrochen", e);
+        }
+    }
+
     // ------------------------------------------------------------------------------------------
     // Entitätsgebunden
     // ------------------------------------------------------------------------------------------
