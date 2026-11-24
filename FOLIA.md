@@ -8,7 +8,7 @@ Befehlssatz bleiben unverändert. Alle eigenen Eingriffe sind im Quelltext mit
 | | |
 |---|---|
 | **Upstream-Stand** | FastAsyncWorldEdit **2.16.3** (Tag `2.16.3`, `44adc13e9`), Branch `folia-2.16.3`; Vorgänger: `folia-2.16` (2.16.2), 2.15.x-Fork auf Branch `folia` (Basis `9d34163e1`) |
-| **Eigene Kennung** | `2.16.3-folia1` (Datei `FastAsyncWorldEdit-Folia-2.16.3-folia1.jar`; Vorgänger `2.16.2-folia2`) |
+| **Eigene Kennung** | `2.16.3-folia2` (Datei `FastAsyncWorldEdit-Folia-2.16.3-folia2.jar`; folia1 wartete im Schreibpfad auf die Region und verklemmte mit RegionMarket; Vorgänger `2.16.2-folia2`) |
 | **Zielplattform** | Folia 26.2 und Folia 26.3 (eine Jar für beide), Java 25 |
 | **Geladener Adapter** | `adapter-26.2` (`v26_2`) bzw. `adapter-26.3` (`v26_3`), FAWE wählt selbst nach Serverversion |
 | **Läuft weiterhin auf Paper?** | Ja — alle Folia-Zweige hängen an `Fawe.isFoliaServer()`; ohne Folia ist das Verhalten identisch mit Upstream. |
@@ -83,13 +83,14 @@ führt in dem Fall direkt aus; jede Wartezeit hat zusätzlich eine harte Obergre
   solche Dateien, wenn beim Kopieren die Origin die Minimalecke ist (PlanetSMPRegionMarket `createSchematic`,
   `/arm updateschematic`, Backups). `/arm restore` hat den Laden dann in der Welt bei 0,0,0 eingefügt. Jetzt wie im
   WorldEdit-Referenzleser `SpongeSchematicV3Reader`: Minimalecke = Offset + Origin.
-* **`FaweVersion`** — die Kennung `2.16.3-folia1` hat keine numerische Build-Nummer; Upstream würde beim Start
+* **`FaweVersion`** — die Kennung `2.16.3-folia2` hat keine numerische Build-Nummer; Upstream würde beim Start
   `ERROR Failed to parse FaweVersion` loggen. Nicht numerische Teile gelten als Build 0.
 * **`PaperweightGetBlocks#internalCall`** (ab 2.16.3) — Upstream entfernt die Block-Entities eines Chunks vor dem
-  Schreiben jetzt auf dem Haupt-Thread (#3714, gegen `ConcurrentModificationException`). Auf Folia wäre das die
-  Global-Region, die den Chunk nicht besitzt. Der Fork führt das Entfernen auf der Region des Chunks aus
-  (`Folia.callAtChunk`) und springt gar nicht erst, wenn der Chunk keine Block-Entities hat (sonst wartet jeder Chunk
-  eines großen `//paste` auf einen Regions-Tick). Auf Paper unverändert wie upstream.
+  Schreiben jetzt auf dem Haupt-Thread (#3714, gegen `ConcurrentModificationException`). Auf Folia bleibt es bewusst beim
+  Verhalten bis 2.16.2 (Entfernen im FAWE-Thread): `call()` ist `synchronized` auf dem GET, und Plugins wie
+  PlanetSMPRegionMarket kopieren synchron auf dem Region-Thread über dasselbe GET (`trim()` sperrt ebenfalls). Ein Warten
+  auf die Region an dieser Stelle verklemmt beide bis zur 30-s-Grenze, der Chunk wird dann nicht geschrieben (so in
+  2.16.3-folia1 auf dem Prüfstand passiert, `/arm updateschematic` während `/arm restore`). Auf Paper unverändert wie upstream.
 * **`adapter-26.2` / `adapter-26.3`** (gleiche Eingriffe in beiden; `adapter-1_21_11` ist im Quelltext gepatcht,
   wird aber nicht mehr gebaut) — Tick-Zähler, `addTicket`, `sendChunk`, `ensureLoaded`,
   `PaperweightFaweWorldNativeAccess` (Schreib- und Flush-Pfad), Entitäts-NBT,

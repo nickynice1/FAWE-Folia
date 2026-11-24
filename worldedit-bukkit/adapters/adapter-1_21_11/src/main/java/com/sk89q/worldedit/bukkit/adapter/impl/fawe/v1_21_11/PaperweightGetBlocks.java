@@ -342,7 +342,10 @@ public class PaperweightGetBlocks extends AbstractBukkitGetBlocks<ServerLevel, L
             copies.put(copyKey, copy);
         }
         //TODO: optimise
-        //FAWE-Folia start - Block-Entities auf der Region des Chunks entfernen, nicht auf der Global-Region (upstream #3714: Haupt-Thread)
+        //FAWE-Folia start - upstream #3714 entfernt die Block-Entities auf dem Haupt-Thread. Auf Folia NICHT auf die Region
+        // warten: call() ist synchronized auf diesem GET, und Plugins wie PlanetSMPRegionMarket kopieren synchron auf dem
+        // Region-Thread ueber dasselbe GET (trim() -> synchronized). Warten hier = Verklemmung bis zur 30-s-Grenze, der
+        // Chunk wird dann nicht geschrieben (Pruefstand 24.11., Chunk 153,-647). Darum wie bis 2.16.2: direkt im FAWE-Thread.
         java.util.function.Supplier<List<BlockEntity>> removeTiles = () -> {
             // Remove existing tiles. Create a copy so that we can remove blocks
             Map<BlockPos, BlockEntity> chunkTiles = new HashMap<>(nmsChunk.getBlockEntities());
@@ -380,11 +383,7 @@ public class PaperweightGetBlocks extends AbstractBukkitGetBlocks<ServerLevel, L
         };
         final List<BlockEntity> beacons;
         if (com.fastasyncworldedit.bukkit.folia.Folia.isFolia()) {
-            // Ohne Block-Entities im Chunk gibt es nichts zu entfernen: kein Sprung auf den Region-Thread
-            // (sonst wartet jeder Chunk eines grossen //paste auf einen Regions-Tick).
-            beacons = nmsChunk.getBlockEntities().isEmpty()
-                    ? null
-                    : com.fastasyncworldedit.bukkit.folia.Folia.callAtChunk(nmsWorld.getWorld(), chunkX, chunkZ, removeTiles);
+            beacons = removeTiles.get();
         } else {
             beacons = TaskManager.taskManager().sync(removeTiles);
         }
